@@ -43,9 +43,32 @@ public class VanPortal : MonoBehaviour
 
     bool Networked => HubVanSync.Instance != null && HubVanSync.Instance.IsLive;
 
+    static bool RunnerUp
+    {
+        get
+        {
+            var m = FusionNetworkManager.Instance;
+            return m != null && m.Runner != null && m.Runner.IsRunning;
+        }
+    }
+
+    [Tooltip("Сеть есть, но общий отсчёт (HubVanSync) ещё не заспавнился: сколько секунд ждать, прежде чем считать локально")]
+    public float waitForSyncSeconds = 6f;
+    float runnerUpSince = -1f;
+
+    /// Сеть поднята, а HubVanSync ещё не живой — локальный отсчёт не запускаем,
+    /// иначе у каждого клиента пошёл бы свой таймер и первый успевший утянул бы всех без посадки.
+    bool WaitingForSync()
+    {
+        if (Networked || !RunnerUp) { runnerUpSince = -1f; return false; }
+        if (runnerUpSince < 0f) runnerUpSince = Time.unscaledTime;
+        return Time.unscaledTime - runnerUpSince < waitForSyncSeconds;
+    }
+
     void Update()
     {
         if (!zone || !switcher || departing) return;
+        if (WaitingForSync()) { if (countdownText) countdownText.text = idleText; return; }
 
         if (IsInside(switcher.ActivePlayerPosition()))
         {
@@ -114,7 +137,16 @@ public class VanPortal : MonoBehaviour
         }
         yield return ScreenFader.FadeOut(fadeMaterial, fadeTime);
         if (preload != null) { preload.allowSceneActivation = true; yield break; }
-        // в сети — едут все игроки сессии (общая смена сцены Fusion; повторные просьбы сервер отбрасывает)
+        // в сети — едут все игроки сессии (общая смена сцены Fusion). Просит смену сцены только хозяин
+        // HubVanSync (мастер-клиент); остальные ждут и просят сами, только если сцена так и не сменилась.
+        var sync = HubVanSync.Instance;
+        if (sync != null && sync.IsLive && !sync.HasStateAuthority)
+        {
+            string hub = SceneManager.GetActiveScene().name;
+            float until = Time.unscaledTime + 6f;
+            while (Time.unscaledTime < until && SceneManager.GetActiveScene().name == hub) yield return null;
+            if (SceneManager.GetActiveScene().name != hub) yield break;
+        }
         if (!FusionNetworkManager.LoadSceneSynced(sceneName)) SceneManager.LoadSceneAsync(sceneName);
     }
 }

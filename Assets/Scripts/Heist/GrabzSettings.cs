@@ -17,7 +17,13 @@ public static class GrabzSettings
 
     public static string PlayerName
     {
-        get => PlayerPrefs.GetString(P + "Name", "GORILLA" + Random.Range(100, 999));
+        get
+        {
+            // раньше значение по умолчанию генерировалось при КАЖДОМ чтении — ник «прыгал» (GORILLA123 → GORILLA456).
+            // Теперь случайный ник создаётся один раз и сохраняется.
+            if (!PlayerPrefs.HasKey(P + "Name")) { PlayerPrefs.SetString(P + "Name", "GORILLA" + Random.Range(100, 999)); PlayerPrefs.Save(); }
+            return PlayerPrefs.GetString(P + "Name");
+        }
         set { PlayerPrefs.SetString(P + "Name", value); PlayerPrefs.Save(); }
     }
     public static string RoomCode

@@ -62,12 +62,22 @@ public class PlayFabAuthManager : MonoBehaviour
             IsLoggedIn = false;
             Status = "PLAYFAB: OFFLINE";
             Debug.LogWarning("[PlayFab] login failed: " + e.GenerateErrorReport());
+            // раньше один неудачный вход оставлял игрока OFFLINE до перезапуска игры — повторяем с паузой
+            retryDelay = Mathf.Min(retryDelay <= 0f ? 5f : retryDelay * 2f, 120f);
+            if (this && isActiveAndEnabled) Invoke(nameof(Login), retryDelay);
         });
     }
+
+    float retryDelay;
+
+    // без перезагрузки домена (Enter Play Mode Options) статика переживала прошлый запуск Play Mode
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    static void ResetStatics() { Instance = null; IsLoggedIn = false; PlayFabId = null; Status = "PLAYFAB: ..."; }
 
     void OnLogin(LoginResult r)
     {
         IsLoggedIn = true;
+        retryDelay = 0f;
         PlayFabId = r.PlayFabId;
         Status = r.NewlyCreated ? "PLAYFAB: НОВЫЙ ИГРОК" : "PLAYFAB: ONLINE";
         Debug.Log($"[PlayFab] logged in as {r.PlayFabId} (new={r.NewlyCreated})");

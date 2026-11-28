@@ -128,8 +128,14 @@ public class LootItem : MonoBehaviour
 
     void FixedUpdate()
     {
-        // у других игроков предметом двигает NetworkTransform (тело кинематическое)
-        if (!HasAuthority) return;
+        // у других игроков предметом двигает NetworkTransform (тело кинематическое).
+        // Раньше у прошлого хозяина тело оставалось динамическим: падало, толкалось и могло разбить витрину у всех.
+        // Пока свой запрос власти ещё в пути (предмет уже в руке), не трогаем — иначе рука дёрнется.
+        if (!HasAuthority)
+        {
+            if (Online && Holder == null && !Body.isKinematic) Body.isKinematic = true;
+            return;
+        }
         bool wantKinematic = IsHidden || (kinematicUntilGrabbed && !WasGrabbed);
         if (Body.isKinematic != wantKinematic) Body.isKinematic = wantKinematic;
         if (!WasGrabbed && !IsHidden && spinUntilGrabbed && Body.isKinematic)

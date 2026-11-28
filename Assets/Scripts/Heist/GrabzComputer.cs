@@ -65,6 +65,8 @@ public class GrabzComputer : MonoBehaviour
         if (left == true) handT = ref lastLeft; else if (left == false) handT = ref lastRight;
         if (now - handT < handCooldown) return false;
         if (lastKey.TryGetValue(k, out float kt) && now - kt < keyCooldown) return false;
+        // клик мышью по клавише = игрок намеренно подошёл печатать → включаем режим ввода с клавиатуры ПК
+        if (left == null && !UnityEngine.XR.XRSettings.isDeviceActive) SetTyping(true);
         handT = now;
         lastKey[k] = now;
         k.Animate();
@@ -74,13 +76,37 @@ public class GrabzComputer : MonoBehaviour
         return true;
     }
 
+    /// <summary>
+    /// ПК-режим: идёт печать с настоящей клавиатуры в GRABZ OS. Пока true, DesktopTestPlayer
+    /// не ходит и не прыгает (WASD и пробел уходят в компьютер, а не в движение).
+    /// Включается кликом мыши по клавише компьютера, выключается Esc или если отойти.
+    /// </summary>
+    public static bool TypingActive { get; private set; }
+    static GrabzComputer typingOwner;
+
+    void SetTyping(bool on)
+    {
+        if (on == (TypingActive && typingOwner == this)) return;
+        if (on) { TypingActive = true; typingOwner = this; Status("ПЕЧАТЬ С КЛАВИАТУРЫ ПК. ESC — ВЫЙТИ"); }
+        else if (typingOwner == this) { TypingActive = false; typingOwner = null; Status("ВВОД С КЛАВИАТУРЫ ВЫКЛЮЧЕН"); }
+    }
+
+    void OnDisable() { if (typingOwner == this) { TypingActive = false; typingOwner = null; } }
+
+    // сброс статики при входе в Play Mode без перезагрузки домена
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    static void ResetStatics() { TypingActive = false; typingOwner = null; }
+
     void Update()
     {
-        // ПК-режим: печать с настоящей клавиатуры рядом с компьютером
+        // ПК-режим: печать с настоящей клавиатуры — ТОЛЬКО в режиме ввода (клик по клавише).
+        // Раньше ввод читался всегда в радиусе 3 м, и ходьба WASD / прыжок пробелом печатали в компьютер.
+        if (typingOwner != this) return;
         var kb = Keyboard.current;
         var cam = Camera.main;
-        if (kb == null || cam == null || UnityEngine.XR.XRSettings.isDeviceActive) return;
-        if ((cam.transform.position - transform.position).sqrMagnitude > desktopTypingRange * desktopTypingRange) return;
+        if (kb == null || cam == null || UnityEngine.XR.XRSettings.isDeviceActive) { SetTyping(false); return; }
+        if (kb.escapeKey.wasPressedThisFrame) { SetTyping(false); return; }
+        if ((cam.transform.position - transform.position).sqrMagnitude > desktopTypingRange * desktopTypingRange) { SetTyping(false); return; }
         for (Key k = Key.A; k <= Key.Z; k++) if (kb[k].wasPressedThisFrame) HandleKey(k.ToString());
         Key[] digits = { Key.Digit0, Key.Digit1, Key.Digit2, Key.Digit3, Key.Digit4, Key.Digit5, Key.Digit6, Key.Digit7, Key.Digit8, Key.Digit9 };
         for (int d = 0; d <= 9; d++) if (kb[digits[d]].wasPressedThisFrame || kb[Key.Numpad0 + d].wasPressedThisFrame) HandleKey(d.ToString());

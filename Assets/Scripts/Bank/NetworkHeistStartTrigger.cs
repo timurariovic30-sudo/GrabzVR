@@ -80,6 +80,8 @@ public class NetworkHeistStartTrigger : NetworkBehaviour
     {
         spawned = true;
         if (IsHeistStarted) HideInstant();                    // зашли в комнату, когда команда уже в банке
+        // игрок вышел из фургона ещё до подключения к сети: тогда RPC не ушёл, и хост мог не начать раунд
+        else if (reported) RPC_PlayerExited(Runner.LocalPlayer);
     }
 
     public override void Despawned(NetworkRunner runner, bool hasState) => spawned = false;

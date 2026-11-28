@@ -179,6 +179,9 @@ public static class BankQIntegration
         // щиток лазеров: старый смотрит в +Z, новый — со стены x = -6 в кабинет (−X)
         var lc = T("BankDecor/LaserControl_Net");
         if (lc) { lc.SetPositionAndRotation(A("LaserControl"), Quaternion.Euler(0, -90f, 0)); placed.Add(lc); }
+        // двери под ширину проёмов кита, диск хранилища по центру рамы, кнопки хранилища на стену (см. BankQDoorFix)
+        Physics.SyncTransforms();
+        foreach (var t in BankQDoorFix.Apply(log)) placed.Add(t);
         log.AppendLine("  doors + laser control placed");
     }
 

@@ -106,18 +106,20 @@ public class NetworkGorillaAvatar : NetworkBehaviour
         if (r.left.target) { LeftPos = r.left.target.position; LeftRot = lr.rotation; }
         if (r.right.target) { RightPos = r.right.target.position; RightRot = rr.rotation; }
 
-        var localSkin = r.GetComponentInParent<PlayerSkinController>();
         if (localSkin) FurRGB = new Vector3(localSkin.furColor.r, localSkin.furColor.g, localSkin.furColor.b);
-        Cosmetic = EncodeCosmetics(GameSession.WornCosmetics);
-        Nick = GrabzSettings.PlayerName;
+        // косметика и ник лежат в PlayerPrefs (на Android это вызов в Java) — читаем не каждый тик, а раз в 0.5 с
+        if (Time.unscaledTime >= nextPrefsRead)
+        {
+            nextPrefsRead = Time.unscaledTime + 0.5f;
+            Cosmetic = EncodeCosmetics(GameSession.WornCosmetics);
+            string nick = GrabzSettings.PlayerName;
+            if (Nick.ToString() != nick) Nick = nick;
+        }
 
         // живые реакции: лицо и нокаут считает локальный игрок, остальные только показывают
-        var emotes = r.GetComponent<GorillaFaceEmotes>();
         if (emotes) FaceEmote = (byte)emotes.LocalEmote;
-        var fall = r.GetComponent<GorillaFallRagdoll>();
         if (fall) KnockoutCount = fall.KnockoutCount;
 
-        var pose = r.GetComponentInParent<VRHandPoseController>();
         if (pose)
         {
             LeftGrip = pose.left.grip; LeftTrigger = pose.left.trigger;
@@ -125,7 +127,7 @@ public class NetworkGorillaAvatar : NetworkBehaviour
         }
         else
         {
-            var grab = r.GetComponentInParent<DesktopTestPlayer>()?.GetComponentInChildren<VRGrabber>();
+            var grab = desktopGrabber;
             RightGrip = grab && grab.Held ? 1f : 0f; RightTrigger = RightGrip;
             LeftGrip = LeftTrigger = 0f;
         }
@@ -138,8 +140,26 @@ public class NetworkGorillaAvatar : NetworkBehaviour
         localRig = null;
         foreach (var r in FindObjectsByType<GorillaFinalRig>())
             if (r.isActiveAndEnabled && r.head && !r.GetComponentInParent<NetworkGorillaAvatar>()) { localRig = r; break; }
+        if (localRig)
+        {
+            // компоненты своего игрока ищем один раз при смене рига (VR ↔ ПК), а не каждый сетевой тик
+            localSkin = localRig.GetComponentInParent<PlayerSkinController>();
+            emotes = localRig.GetComponent<GorillaFaceEmotes>();
+            fall = localRig.GetComponent<GorillaFallRagdoll>();
+            pose = localRig.GetComponentInParent<VRHandPoseController>();
+            var desk = localRig.GetComponentInParent<DesktopTestPlayer>();
+            desktopGrabber = desk ? desk.GetComponentInChildren<VRGrabber>() : null;
+            nextPrefsRead = 0f;
+        }
         return localRig != null;
     }
+
+    PlayerSkinController localSkin;
+    GorillaFaceEmotes emotes;
+    GorillaFallRagdoll fall;
+    VRHandPoseController pose;
+    VRGrabber desktopGrabber;
+    float nextPrefsRead;
 
     // ------------------------------------------------------------------ сеть → модель друга
     public override void Render()

@@ -66,6 +66,14 @@ public class BusPortal : MonoBehaviour
             nextScan = Time.unscaledTime + 1f;
             rigs.Clear();
             rigs.AddRange(FindObjectsByType<GorillaFinalRig>());
+            // игрок вышел из комнаты, стоя в салоне: его горилла уничтожена — чистим записи, иначе они копятся
+            insideRigs.RemoveWhere(r => !r);
+            if (movedRenderers.Count > 0)
+            {
+                var dead = new System.Collections.Generic.List<Renderer>();
+                foreach (var kv in movedRenderers) if (!kv.Key) dead.Add(kv.Key);
+                foreach (var r in dead) movedRenderers.Remove(r);
+            }
         }
         int localHead = LayerMask.NameToLayer("LocalHead");
         foreach (var rig in rigs)

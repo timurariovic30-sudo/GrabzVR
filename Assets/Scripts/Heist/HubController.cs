@@ -38,6 +38,10 @@ public class HubController : MonoBehaviour
         ShowCosmetic();
     }
 
+    // в сети режим общий для комнаты (HubVanSync.Mode): табло обновляется, когда его сменил любой игрок
+    void OnEnable() => HubVanSync.ModeChanged += ShowMode;
+    void OnDisable() => HubVanSync.ModeChanged -= ShowMode;
+
     // --------------------------------------------------------------- режимы
     public void SelectClassic() => Select(GameSession.Mode.Classic);
     public void SelectPoliceChase() => Select(GameSession.Mode.PoliceChase);
@@ -46,6 +50,10 @@ public class HubController : MonoBehaviour
 
     public void Select(GameSession.Mode mode)
     {
+        // в сети выбор идёт через хоста комнаты — иначе у каждого игрока был бы свой режим,
+        // а при отъезде побеждал бы тот, чей запрос смены сцены пришёл последним
+        var sync = HubVanSync.Instance;
+        if (sync != null && sync.IsLive) { sync.SelectMode(mode); return; }
         GameSession.CurrentMode = mode;
         ShowMode();
     }
@@ -70,7 +78,8 @@ public class HubController : MonoBehaviour
         for (int i = 0; i < modeLamps.Length; i++)
         {
             if (!modeLamps[i]) continue;
-            var c = i == m ? lampOn : lampOff;
+            // горящая лампа — в цвет режима (у хардкора красная, как табло), а не всегда зелёная
+            var c = i == m ? ModeColor(GameSession.CurrentMode) : lampOff;
             modeLamps[i].GetPropertyBlock(block);
             block.SetColor(BaseColorId, c);
             block.SetColor(EmissionId, i == m ? c * 3f : Color.black);
