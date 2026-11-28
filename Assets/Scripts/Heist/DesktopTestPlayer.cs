@@ -44,16 +44,11 @@ public class DesktopTestPlayer : MonoBehaviour
             if (cameraPivot != null) cameraPivot.localRotation = Quaternion.Euler(pitch, 0f, 0f);
         }
 
-        // во время печати в GRABZ OS буквы и пробел идут в компьютер, а не в движение
-        bool typing = GrabzComputer.TypingActive;
         Vector2 move = Vector2.zero;
-        if (!typing)
-        {
-            if (kb.wKey.isPressed) move.y += 1;
-            if (kb.sKey.isPressed) move.y -= 1;
-            if (kb.dKey.isPressed) move.x += 1;
-            if (kb.aKey.isPressed) move.x -= 1;
-        }
+        if (kb.wKey.isPressed) move.y += 1;
+        if (kb.sKey.isPressed) move.y -= 1;
+        if (kb.dKey.isPressed) move.x += 1;
+        if (kb.aKey.isPressed) move.x -= 1;
         move = Vector2.ClampMagnitude(move, 1f);
 
         float speed = walkSpeed * (kb.leftShiftKey.isPressed ? runMultiplier : 1f) * VRGrabber.SpeedMultiplier;
@@ -62,7 +57,7 @@ public class DesktopTestPlayer : MonoBehaviour
         if (cc.isGrounded && verticalVel <= 0f)
         {
             verticalVel = -1f;
-            if (!typing && kb.spaceKey.wasPressedThisFrame) verticalVel = Mathf.Sqrt(jumpHeight * -2f * gravity);
+            if (kb.spaceKey.wasPressedThisFrame) verticalVel = Mathf.Sqrt(jumpHeight * -2f * gravity);
         }
         verticalVel += gravity * Time.deltaTime;
 
@@ -80,9 +75,7 @@ public class DesktopTestPlayer : MonoBehaviour
         GUI.Label(new Rect(cx - 5, cy - 11, 20, 22), "+");
 
         string info = "WASD — ходить, мышь — смотреть, ЛКМ — нести / нажать кнопку / разбить стекло, ПКМ — бросить, Esc — курсор";
-        if (GrabzComputer.TypingActive)
-            info = "ПЕЧАТЬ В GRABZ OS: буквы, цифры, Enter, Backspace, стрелки. Esc — выйти и снова ходить";
-        else if (grabber != null && grabber.Held != null)
+        if (grabber != null && grabber.Held != null)
         {
             var h = grabber.Held;
             info = $"В руках: {h.itemName} (${h.value})" + (h.isHeavy ? "  —  ТЯЖЁЛЫЙ: скорость −40%" : "");

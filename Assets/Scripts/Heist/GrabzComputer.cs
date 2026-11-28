@@ -27,8 +27,6 @@ public class GrabzComputer : MonoBehaviour
     public float handCooldown = 0.14f;
     [Tooltip("Пауза перед повторным нажатием той же клавиши")]
     public float keyCooldown = 0.22f;
-    [Tooltip("ПК-режим: с какого расстояния принимать ввод с настоящей клавиатуры")]
-    public float desktopTypingRange = 3f;
 
     int tab;
     string roomInput = "", nameInput = "";
@@ -65,8 +63,6 @@ public class GrabzComputer : MonoBehaviour
         if (left == true) handT = ref lastLeft; else if (left == false) handT = ref lastRight;
         if (now - handT < handCooldown) return false;
         if (lastKey.TryGetValue(k, out float kt) && now - kt < keyCooldown) return false;
-        // клик мышью по клавише = игрок намеренно подошёл печатать → включаем режим ввода с клавиатуры ПК
-        if (left == null && !UnityEngine.XR.XRSettings.isDeviceActive) SetTyping(true);
         handT = now;
         lastKey[k] = now;
         k.Animate();
@@ -76,49 +72,9 @@ public class GrabzComputer : MonoBehaviour
         return true;
     }
 
-    /// <summary>
-    /// ПК-режим: идёт печать с настоящей клавиатуры в GRABZ OS. Пока true, DesktopTestPlayer
-    /// не ходит и не прыгает (WASD и пробел уходят в компьютер, а не в движение).
-    /// Включается кликом мыши по клавише компьютера, выключается Esc или если отойти.
-    /// </summary>
-    public static bool TypingActive { get; private set; }
-    static GrabzComputer typingOwner;
-
-    void SetTyping(bool on)
-    {
-        if (on == (TypingActive && typingOwner == this)) return;
-        if (on) { TypingActive = true; typingOwner = this; Status("ПЕЧАТЬ С КЛАВИАТУРЫ ПК. ESC — ВЫЙТИ"); }
-        else if (typingOwner == this) { TypingActive = false; typingOwner = null; Status("ВВОД С КЛАВИАТУРЫ ВЫКЛЮЧЕН"); }
-    }
-
-    void OnDisable() { if (typingOwner == this) { TypingActive = false; typingOwner = null; } }
-
-    // сброс статики при входе в Play Mode без перезагрузки домена
-    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-    static void ResetStatics() { TypingActive = false; typingOwner = null; }
-
-    void Update()
-    {
-        // ПК-режим: печать с настоящей клавиатуры — ТОЛЬКО в режиме ввода (клик по клавише).
-        // Раньше ввод читался всегда в радиусе 3 м, и ходьба WASD / прыжок пробелом печатали в компьютер.
-        if (typingOwner != this) return;
-        var kb = Keyboard.current;
-        var cam = Camera.main;
-        if (kb == null || cam == null || UnityEngine.XR.XRSettings.isDeviceActive) { SetTyping(false); return; }
-        if (kb.escapeKey.wasPressedThisFrame) { SetTyping(false); return; }
-        if ((cam.transform.position - transform.position).sqrMagnitude > desktopTypingRange * desktopTypingRange) { SetTyping(false); return; }
-        for (Key k = Key.A; k <= Key.Z; k++) if (kb[k].wasPressedThisFrame) HandleKey(k.ToString());
-        Key[] digits = { Key.Digit0, Key.Digit1, Key.Digit2, Key.Digit3, Key.Digit4, Key.Digit5, Key.Digit6, Key.Digit7, Key.Digit8, Key.Digit9 };
-        for (int d = 0; d <= 9; d++) if (kb[digits[d]].wasPressedThisFrame || kb[Key.Numpad0 + d].wasPressedThisFrame) HandleKey(d.ToString());
-        if (kb.upArrowKey.wasPressedThisFrame) HandleKey("UP");
-        if (kb.downArrowKey.wasPressedThisFrame) HandleKey("DOWN");
-        if (kb.backspaceKey.wasPressedThisFrame || kb.deleteKey.wasPressedThisFrame) HandleKey("DELETE");
-        if (kb.enterKey.wasPressedThisFrame || kb.numpadEnterKey.wasPressedThisFrame) HandleKey("ENTER");
-        if (kb.spaceKey.wasPressedThisFrame) HandleKey("SPACE");
-        if (kb.f5Key.wasPressedThisFrame) HandleKey("OPTION 1");
-        if (kb.f6Key.wasPressedThisFrame) HandleKey("OPTION 2");
-        if (kb.f7Key.wasPressedThisFrame) HandleKey("OPTION 3");
-    }
+    // Ввода с настоящей клавиатуры ПК нет: в GRABZ OS печатают только нажатием клавиш самого компьютера
+    // (пальцем в VR или кликом мыши). Иначе WASD / пробел у компьютера печатали буквы, а режим «печати»
+    // мешал ходить рядом.
 
     public void HandleKey(string key)
     {
