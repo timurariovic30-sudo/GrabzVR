@@ -26,7 +26,13 @@ public class TripoAssetPostprocessor : AssetPostprocessor
     /// Модель игрока (Gorilla_Final) собирается отдельным билдером: текстура 512 px (атлас мелко
     /// нарезан — на 128 px шерсть «протекает» на живот), авто-префаб не нужен.
     public const string PlayerFolder = Folder + "/Gorilla_Final/";
-    static bool IsPlayerAsset(string path) => path.Replace('\\', '/').StartsWith(PlayerFolder);
+    /// Модель игрока Gorilla_V4 (Blender-пайплайн, Gorilla_V4/Source) — тоже не трогаем.
+    public const string PlayerFolderV4 = Folder + "/Gorilla_V4/";
+    static bool IsPlayerAsset(string path)
+    {
+        path = path.Replace('\\', '/');
+        return path.StartsWith(PlayerFolder) || path.StartsWith(PlayerFolderV4);
+    }
 
     static bool IsModel(string path)
     {
