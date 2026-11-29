@@ -56,6 +56,10 @@
 ## Сейчас
 - Ждём, пока Unity (открыт, сцена HeistLevel_Test) перекомпилирует скрипты и выполнит `GorillaV4RunOnce` → Swap.
   Результат: `Logs/GorillaV4Swap.txt`. Если там `ERROR: ... несохранённые изменения` — сохранить сцену и запустить меню вручную.
+- **Блокер (21:10):** Unity перекомпилирует только при фокусе окна. Последняя его компиляция поймала промежуточную версию
+  `VRHandPoseController.cs` (ещё без `using System.Collections.Generic`) — в консоли Unity сейчас ошибка `List<>`.
+  Текущий файл исправен (ручная компиляция: 0 ошибок). Нужно просто **кликнуть в окно Unity** — он пересоберёт скрипты,
+  ошибка уйдёт, и `GorillaV4RunOnce` сам выполнит замену. Программно вывести Unity на передний план Windows не дала.
 
 ## Осталось (по TASK_gorilla_v4_replace.md)
 1. [ ] Применить замену (`Tools/Heist/Player/Swap To Gorilla V4`): VRGorillaPlayer, NetworkGorillaAvatar, ПК-гориллы
