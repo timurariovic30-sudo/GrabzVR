@@ -27,10 +27,17 @@ public class GorillaEyeGaze : MonoBehaviour
 
         [HideInInspector] public Vector3 dir = Vector3.forward, ballScale, pupilScale;
         [HideInInspector] public bool cached;
+        // режим «кости глаз»: поза привязки и оси «вперёд/вверх» глаза в осях кости
+        [HideInInspector] public Quaternion bindLocal, axes = Quaternion.identity;
     }
 
     public GorillaFinalRig rig;
     public Eye left = new Eye(), right = new Eye();
+    [Tooltip("Глаза — часть модели на своих костях (Gorilla_V4): поворачивается сама кость anchor вокруг центра глаза, " +
+             "отдельных белков и зрачков нет")]
+    public bool rotateEyeBones;
+    [Tooltip("Смотреть на предмет в своей руке (лут у сжатой ладони)")]
+    public bool lookAtHeldItem = true;
 
     [Header("Форма")]
     [Tooltip("Полуоси белка (м)")]
@@ -72,19 +79,42 @@ public class GorillaEyeGaze : MonoBehaviour
     {
         net = GetComponentInParent<NetworkGorillaAvatar>(true);
         if (!rig) rig = GetComponent<GorillaFinalRig>();
+        hands = GetComponentInParent<VRHandPoseController>(true);
+        if (!hands) hands = transform.root.GetComponentInChildren<VRHandPoseController>(true);
         Cache(left); Cache(right);
     }
+
+    VRHandPoseController hands;
 
     void OnEnable() => all.Add(this);
     void OnDisable() => all.Remove(this);
 
-    static void Cache(Eye e)
+    void Cache(Eye e)
     {
         if (e.cached) return;
         if (e.eyeball) e.ballScale = e.eyeball.localScale;
         if (e.pupil) e.pupilScale = e.pupil.localScale;
+        if (e.anchor)
+        {
+            // в позе привязки: «вперёд» глаза = вперёд аватара, «вверх» = вверх аватара (в осях кости)
+            e.bindLocal = e.anchor.localRotation;
+            Vector3 f = Quaternion.Inverse(e.anchor.rotation) * transform.forward;
+            Vector3 u = Quaternion.Inverse(e.anchor.rotation) * transform.up;
+            e.axes = Quaternion.LookRotation(f, u);
+        }
         e.cached = true;
     }
+
+    /// Оси глаза в покое (мир): +Z — вперёд из лица, +Y — вверх. Не зависит от того, куда глаз сейчас смотрит.
+    Quaternion RestFrame(Eye e)
+    {
+        if (!rotateEyeBones) return e.anchor.rotation;
+        var parent = e.anchor.parent;
+        return (parent ? parent.rotation : Quaternion.identity) * e.bindLocal * e.axes;
+    }
+
+    /// Куда смотрит лицо (мир).
+    Vector3 FaceForward => left.anchor ? RestFrame(left) * Vector3.forward : transform.forward;
 
     /// Точка между глаз (мир).
     public Vector3 HeadPoint =>
@@ -118,7 +148,7 @@ public class GorillaEyeGaze : MonoBehaviour
     void Aim(Eye e, float k)
     {
         Vector3 want = target
-            ? e.anchor.InverseTransformDirection(target.position - e.anchor.position)
+            ? Quaternion.Inverse(RestFrame(e)) * (target.position - e.anchor.position)
             : wanderLocal;
         want = Clamp((want.normalized + jitterLocal).normalized, maxYaw, maxPitch);
         e.dir = Vector3.Slerp(e.dir, want, k);
@@ -149,6 +179,13 @@ public class GorillaEyeGaze : MonoBehaviour
 
     void Place(Eye e, float fear)
     {
+        if (rotateEyeBones)
+        {
+            // кость глаза поворачивается вокруг своего центра: из «вперёд» покоя в направление взгляда
+            // (размер глаза — моргание и испуг — задаёт GorillaFaceEmotes)
+            e.anchor.localRotation = e.bindLocal * e.axes * Quaternion.FromToRotation(Vector3.forward, e.dir) * Quaternion.Inverse(e.axes);
+            return;
+        }
         float bulge = 1f + fearBulge * fear;
         if (e.eyeball) e.eyeball.localScale = e.ballScale * bulge;
         if (!e.pupil) return;
@@ -161,9 +198,20 @@ public class GorillaEyeGaze : MonoBehaviour
     // ------------------------------------------------------------------ на кого смотреть
     Transform PickTarget()
     {
-        Vector3 head = HeadPoint, fwd = left.anchor.forward;
+        Vector3 head = HeadPoint, fwd = FaceForward;
         Transform best = null;
         float bestScore = float.MaxValue;
+
+        // предмет в своей руке — важнее всего (если он перед лицом)
+        if (lookAtHeldItem && hands)
+            foreach (var h in new[] { hands.left, hands.right })
+            {
+                Transform item = h.grabber && h.grabber.Held ? h.grabber.Held.transform
+                    : h.wrap.Count > 0 && h.wrap[0] ? (h.wrap[0].attachedRigidbody ? h.wrap[0].attachedRigidbody.transform : h.wrap[0].transform) : null;
+                if (!item) continue;
+                Vector3 v = item.position - head;
+                if (v.magnitude < lookRange && Vector3.Angle(fwd, v) < lookAngle) return item;
+            }
 
         void Consider(Transform t, bool current)
         {

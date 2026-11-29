@@ -45,7 +45,15 @@ public class TripoAssetPostprocessor : AssetPostprocessor
     {
         if (!InFolder(assetPath)) return;
         var ti = (TextureImporter)assetImporter;
-        int max = IsPlayerAsset(assetPath) ? 512 : MaxTextureSize;
+        if (assetPath.Contains("_FurTint"))
+        {
+            // цвет шерсти по умолчанию (detail-карта 4×4): точный цвет — без сжатия, мипмапов и фильтрации
+            ti.maxTextureSize = 32; ti.mipmapEnabled = false; ti.filterMode = FilterMode.Point;
+            ti.wrapMode = TextureWrapMode.Clamp; ti.textureCompression = TextureImporterCompression.Uncompressed;
+            return;
+        }
+        // атлас Gorilla_V4 — 1024 (исходные 512 Tripo + плашки кистей и рта, без пересэмплинга)
+        int max = assetPath.Replace('\\', '/').StartsWith(PlayerFolderV4) ? 1024 : IsPlayerAsset(assetPath) ? 512 : MaxTextureSize;
         ti.maxTextureSize = max;
         ti.mipmapEnabled = true;
         ti.filterMode = FilterMode.Bilinear;            // soft, "soapy" look

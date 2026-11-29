@@ -33,8 +33,13 @@ public class GorillaFaceEmotes : MonoBehaviour
         public Transform brow;
         [Tooltip("-1 — левый глаз (x < 0), +1 — правый")]
         public float side = -1f;
+        [Tooltip("Глаз-кость модели без век (Gorilla_V4): моргание и прищур — сплющивание глаза по вертикали, " +
+                 "под ним на коже нарисовано закрытое веко")]
+        public Transform eyeBone;
+        [Tooltip("Ось кости глаза, которая смотрит вверх (0 — X, 1 — Y, 2 — Z)")]
+        public int squashAxis = 1;
 
-        [HideInInspector] public Vector3 browPos;
+        [HideInInspector] public Vector3 browPos, eyeScale;
         [HideInInspector] public Quaternion browRot;
         [HideInInspector] public bool cached;
     }
@@ -116,7 +121,21 @@ public class GorillaFaceEmotes : MonoBehaviour
     {
         if (e.cached) return;
         if (e.brow) { e.browPos = e.brow.localPosition; e.browRot = e.brow.localRotation; }
+        if (e.eyeBone) e.eyeScale = e.eyeBone.localScale;
         e.cached = true;
+    }
+
+    [Header("Глаз без век (сплющивание)")]
+    [Range(0.02f, 0.5f), Tooltip("Высота закрытого глаза (доля)")]
+    public float closedSquash = 0.07f;
+    [Range(0f, 0.3f), Tooltip("Насколько глаз увеличивается от испуга")]
+    public float fearGrow = 0.12f;
+
+    /// Раскрытие глаза 0…1 по углу верхнего века позы (обычное лицо — 1, нокаут — 0).
+    float Openness(Pose p)
+    {
+        float span = normal.upperLid - knockedOut.upperLid;
+        return Mathf.Abs(span) < 1e-3f ? 1f : Mathf.Clamp01((p.upperLid - knockedOut.upperLid) / span);
     }
 
     /// Чистое правило выбора выражения (порядок важности).
@@ -182,8 +201,14 @@ public class GorillaFaceEmotes : MonoBehaviour
         _ => normal,
     };
 
-    static void ApplyEye(EyeParts e, Pose p, float tremble)
+    void ApplyEye(EyeParts e, Pose p, float tremble)
     {
+        if (e.eyeBone)
+        {
+            var s = e.eyeScale * (1f + fearGrow * p.wide);
+            s[e.squashAxis] *= Mathf.Lerp(closedSquash, 1f, Openness(p));
+            e.eyeBone.localScale = s;
+        }
         if (e.upperLid) e.upperLid.localRotation = Quaternion.Euler(-p.upperLid, 0f, 0f);
         if (e.lowerLid) e.lowerLid.localRotation = Quaternion.Euler(p.lowerLid, 0f, 0f);
         if (e.brow)

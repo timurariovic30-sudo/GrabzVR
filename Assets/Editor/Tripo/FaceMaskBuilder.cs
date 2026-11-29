@@ -39,12 +39,50 @@ public static class FaceMaskBuilder
         ("RobberMaskGray", new Color32(0x6E, 0x71, 0x78, 0xFF), new Color32(0x50, 0x53, 0x5A, 0xFF), "Gray"),
     };
 
-    // ---- разметка лица в осях корня префаба VRGorillaPlayer (снята с фронтального снимка головы)
-    const float Cx = 0.004f;                                   // середина лица по X
-    static readonly Vector2 EyeL = new Vector2(Cx - 0.0625f, 1.464f), EyeR = new Vector2(Cx + 0.0625f, 1.464f);
-    const float EyeA = 0.043f, EyeB = 0.026f;                  // полуоси прорези глаза (белок 0.040 × 0.024)
-    static readonly Vector2 Mouth = new Vector2(Cx, 1.314f);
-    const float MouthA = 0.084f, MouthB = 0.019f;              // щель по линии губ
+    // ---- разметка лица в осях корня префаба VRGorillaPlayer (снята с фронтального снимка головы Gorilla_Final).
+    // Для Gorilla_V4 (есть кости Jaw и Breath) пересчитывается по костям глаз — см. DetectLayout.
+    static float Cx = 0.004f;                                  // середина лица по X
+    static Vector2 EyeL = new Vector2(0.004f - 0.0625f, 1.464f), EyeR = new Vector2(0.004f + 0.0625f, 1.464f);
+    static float EyeA = 0.043f, EyeB = 0.026f;                 // полуоси прорези глаза (белок 0.040 × 0.024)
+    static Vector2 Mouth = new Vector2(0.004f, 1.314f);
+    static float MouthA = 0.084f, MouthB = 0.019f;             // щель по линии губ
+    static Vector2[] OutlineHalf;                              // правая половина контура (x от середины лица); задаёт DetectLayout
+    static float StrapSide = 1.535f, StrapBack = 1.565f;       // высота ленты у висков и на затылке
+    static string layoutName = "Gorilla_Final";
+    static readonly Vector2[] DefaultOutline =
+    {
+        new Vector2(0, 1.574f), new Vector2(0.075f, 1.570f), new Vector2(0.122f, 1.552f), new Vector2(0.142f, 1.515f),
+        new Vector2(0.146f, 1.45f), new Vector2(0.142f, 1.38f), new Vector2(0.13f, 1.30f), new Vector2(0.105f, 1.252f),
+        new Vector2(0.055f, 1.228f), new Vector2(0, 1.222f),
+    };
+
+    /// Разметка лица по модели: старая Gorilla_Final — прежние числа; Gorilla_V4 — от костей глаз
+    /// (размеры в долях её межглазного расстояния 0.0745 ед. модели — одинаково при любом масштабе).
+    static void DetectLayout(GorillaFinalRig rig)
+    {
+        Cx = 0.004f; EyeL = new Vector2(Cx - 0.0625f, 1.464f); EyeR = new Vector2(Cx + 0.0625f, 1.464f);
+        EyeA = 0.043f; EyeB = 0.026f; Mouth = new Vector2(Cx, 1.314f); MouthA = 0.084f; MouthB = 0.019f;
+        OutlineHalf = DefaultOutline; StrapSide = 1.535f; StrapBack = 1.565f; layoutName = "Gorilla_Final";
+        var bones = rig.GetComponentsInChildren<Transform>(true);
+        Transform B(string n) => bones.FirstOrDefault(t => t.name == n);
+        Transform le = B("Left_Eye"), re = B("Right_Eye");
+        if (!le || !re || !B("Jaw") || !B("Breath")) return;
+        Vector3 mid = (le.position + re.position) * 0.5f;
+        float S = Vector3.Distance(le.position, re.position) / 0.0745f;
+        Cx = mid.x;
+        EyeL = new Vector2(le.position.x, mid.y); EyeR = new Vector2(re.position.x, mid.y);
+        if (EyeL.x > EyeR.x) (EyeL, EyeR) = (EyeR, EyeL);
+        EyeA = 0.031f * S; EyeB = 0.021f * S;
+        Mouth = new Vector2(Cx, mid.y - 0.0892f * S); MouthA = 0.058f * S; MouthB = 0.011f * S;
+        var half = new[]
+        {
+            (0f, 0.060f), (0.045f, 0.058f), (0.075f, 0.045f), (0.088f, 0.020f), (0.091f, -0.010f),
+            (0.088f, -0.045f), (0.079f, -0.080f), (0.061f, -0.115f), (0.033f, -0.138f), (0f, -0.146f),
+        };
+        OutlineHalf = half.Select(p => new Vector2(p.Item1 * S, mid.y + p.Item2 * S)).ToArray();
+        StrapSide = mid.y + 0.045f * S; StrapBack = mid.y + 0.066f * S;
+        layoutName = $"Gorilla_V4 (scale {S:F3})";
+    }
     const float Lift = 0.0075f;                                // ткань над кожей: объёмно и без клиппинга
     const float Step = 0.006f;                                 // шаг сетки
     const float RimR = 0.0048f;                                // радиус прошитой окантовки
@@ -78,6 +116,8 @@ public static class FaceMaskBuilder
             var rig = root.GetComponentInChildren<GorillaFinalRig>(true);
             var head = rig.headBone;
             var hsmr = rig.GetComponentsInChildren<SkinnedMeshRenderer>(true).First(s => s.name == "Head");
+            DetectLayout(rig);
+            log.AppendLine($"  layout: {layoutName}, eyes {EyeL:F3} {EyeR:F3}, mouth {Mouth:F3}");
             BuildMeshes(hsmr, head, out headLocalMesh, out faceMesh);
             headLocalMesh = Save(headLocalMesh); faceMesh = Save(faceMesh);
             Apply(rig, headLocalMesh, mat, "VRGorillaPlayer");
@@ -224,12 +264,7 @@ public static class FaceMaskBuilder
     /// Внешний край маски: широкий у висков (поверх бровей), сужается к подбородку, уши не трогает.
     static List<Vector2> Outline()
     {
-        var p = new List<Vector2>
-        {
-            new Vector2(0, 1.574f), new Vector2(0.075f, 1.570f), new Vector2(0.122f, 1.552f), new Vector2(0.142f, 1.515f),
-            new Vector2(0.146f, 1.45f), new Vector2(0.142f, 1.38f), new Vector2(0.13f, 1.30f), new Vector2(0.105f, 1.252f),
-            new Vector2(0.055f, 1.228f), new Vector2(0, 1.222f),
-        };
+        var p = new List<Vector2>(OutlineHalf);
         var full = new List<Vector2>(p);
         for (int i = p.Count - 2; i >= 1; i--) full.Add(new Vector2(-p[i].x, p[i].y));
         return Chaikin(full.Select(v => new Vector2(v.x + Cx, v.y)).ToList(), 3);
@@ -425,7 +460,8 @@ public static class FaceMaskBuilder
         foreach (var t in tris) { hb.Encapsulate(t.a); hb.Encapsulate(t.b); hb.Encapsulate(t.c); }
         // центр головы по XZ — середина черепа (по кромке ушей), высоты ленты
         var hc = new Vector3(Cx, 0, hb.center.z);
-        const float ySide = 1.535f, yBack = 1.565f, lift = 0.006f, halfW = 0.012f, thick = 0.004f;
+        float ySide = StrapSide, yBack = StrapBack;
+        const float lift = 0.006f, halfW = 0.012f, thick = 0.004f;
         // концы ленты — на контуре маски на высоте ySide
         Vector3 End(float side)
         {

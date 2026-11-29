@@ -9,6 +9,7 @@ using UnityEngine;
 ///    поэтому PUSH TO TALK / PUSH TO MUTE учитываются сами);
 ///  • горилла другого игрока — громкость его голоса, который играет AudioSource у рта (Speaker на Mouth_Voice).
 /// По сети ничего дополнительно не шлётся: голос и так приходит каждому.
+/// У Gorilla_V4 в модели настоящий разрез рта: открывается кость Jaw (поле jaw), накладка не используется.
 /// Накладку собирает Tools/Heist/Player/Reactions (PlayerReactionsSetup).
 /// </summary>
 [DefaultExecutionOrder(1100)] // после GorillaFinalRig
@@ -18,6 +19,16 @@ public class GorillaVoiceMouth : MonoBehaviour
     public Transform mouthHole;
     [Tooltip("Рендеры рта (полость, язык, зубы) — выключены, пока рот закрыт")]
     public Renderer[] mouthRenderers;
+
+    [Header("Челюсть (модель с разрезом рта, Gorilla_V4)")]
+    [Tooltip("Кость Jaw: рот открывается поворотом челюсти, накладка не нужна")]
+    public Transform jaw;
+    [Tooltip("Ось поворота челюсти в её осях (положительный угол — рот открывается)")]
+    public Vector3 jawAxis = Vector3.right;
+    [Tooltip("Угол челюсти при полном раскрытии (градусы)")]
+    public float jawOpenAngle = 16f;
+    Quaternion jawBind;
+    bool jawCached;
 
     [Header("Размер — полные диаметры эллипсоида (м, мировые)")]
     public float width = 0.11f;
@@ -122,6 +133,11 @@ public class GorillaVoiceMouth : MonoBehaviour
 
     void Apply(float open)
     {
+        if (jaw)
+        {
+            if (!jawCached) { jawBind = jaw.localRotation; jawCached = true; }
+            jaw.localRotation = jawBind * Quaternion.AngleAxis(open * jawOpenAngle, jawAxis);
+        }
         bool show = open > 0.03f;
         if (show != shown)
         {

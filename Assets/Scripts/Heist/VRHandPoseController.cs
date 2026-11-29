@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
@@ -8,6 +9,9 @@ using UnityEngine.InputSystem;
 ///                     (удобно тыкать клавиши компьютера — на кончике указательного стоит ComputerKeyTrigger);
 ///  • только Trigger — указательный слегка согнут;
 ///  • ничего         — расслабленная ладонь.
+/// Если рука держит предмет (свой VRGrabber.Held или, у чужой гориллы, лут у сжатой ладони), каждый палец
+/// сгибается только до касания предмета — кисть обхватывает его, а не проходит насквозь.
+/// У Gorilla_V4 пальцев три (Thumb, Index, Middle) — Ring/Pinky просто не находятся.
 /// Сгиб считается от позы привязки: ось сгиба каждой фаланги = перпендикуляр к пальцу в сторону ладони
 /// (сторону ладони определяет то, куда пальцы уже чуть согнуты в T-позе).
 /// Висит на VRGorillaPlayer, выполняется после рига рук.
@@ -20,10 +24,14 @@ public class VRHandPoseController : MonoBehaviour
     {
         public string prefix = "Left_";
         public Transform hand;
+        [Tooltip("Хват этой руки (VR-игрок): пальцы обхватывают предмет, который он держит. Пусто — ищется лут у ладони")]
+        public VRGrabber grabber;
         // строится в рантайме (Setup); null = ещё не настроено, поэтому не сериализуем
         [System.NonSerialized] public Finger[] fingers;
         [HideInInspector] public float grip, trigger;
         [HideInInspector] public InputAction gripAction, triggerAction;
+        [System.NonSerialized] public readonly List<Collider> wrap = new List<Collider>();
+        [System.NonSerialized] public float nextWrapSearch;
     }
 
     [System.Serializable]
@@ -44,6 +52,14 @@ public class VRHandPoseController : MonoBehaviour
     [Tooltip("Скорость сгибания (1/с)")]
     public float speed = 18f;
     [Range(0f, 1f)] public float relaxedCurl = 0.12f;
+
+    [Header("Обхват предмета")]
+    [Tooltip("Пальцы сгибаются только до касания предмета в руке (а не насквозь в кулак)")]
+    public bool wrapHeldItems = true;
+    [Tooltip("Толщина пальца (м, в мире): палец останавливается, когда до поверхности предмета меньше этого")]
+    public float fingerRadius = 0.014f;
+    [Tooltip("Радиус поиска лута у ладони для чужой гориллы (м)")]
+    public float wrapSearchRadius = 0.16f;
 
     static readonly string[] Names = { "Thumb", "Index", "Middle", "Ring", "Pinky" };
     static readonly string[] Parts = { "Proximal", "Intermediate", "Distal" };
@@ -150,13 +166,100 @@ public class VRHandPoseController : MonoBehaviour
 
     void Apply(Hand h)
     {
+        bool wrap = wrapHeldItems && FindWrapTargets(h);
         foreach (var f in h.fingers)
         {
-            float c = Curl(h, f);
-            Vector3 ang = f.isThumb ? thumbAngles : fistAngles;
-            for (int k = 0; k < 3; k++)
-                f.bones[k].localRotation = f.bind[k] * Quaternion.AngleAxis(ang[k] * c, f.axis[k]);
+            // держит предмет (курком или грипом) — сжимаются все пальцы, но только до касания
+            float c = wrap ? 1f : Curl(h, f);
+            if (wrap && c > relaxedCurl) c = WrapCurl(f, relaxedCurl, c, h.wrap);
+            Pose(f, c);
         }
+    }
+
+    void Pose(Finger f, float c)
+    {
+        Vector3 ang = f.isThumb ? thumbAngles : fistAngles;
+        for (int k = 0; k < 3; k++)
+            f.bones[k].localRotation = f.bind[k] * Quaternion.AngleAxis(ang[k] * c, f.axis[k]);
+    }
+
+    // ------------------------------------------------------------------ обхват предмета
+    /// Что держит рука: предмет своего VRGrabber или (чужая горилла) лут у ладони, пока сжат хват.
+    bool FindWrapTargets(Hand h)
+    {
+        if (h.grabber)
+        {
+            var held = h.grabber.Held;
+            h.wrap.Clear();
+            if (held) foreach (var c in held.GetComponentsInChildren<Collider>()) if (c.enabled && !c.isTrigger) h.wrap.Add(c);
+            return h.wrap.Count > 0;
+        }
+        if (Mathf.Max(h.grip, h.trigger) < 0.4f) { h.wrap.Clear(); return false; }
+        if (Time.time >= h.nextWrapSearch)                       // поиск — не чаще 5 раз в секунду
+        {
+            h.nextWrapSearch = Time.time + 0.2f;
+            h.wrap.Clear();
+            int n = Physics.OverlapSphereNonAlloc(PalmCenter(h), wrapSearchRadius, overlap, ~0, QueryTriggerInteraction.Ignore);
+            for (int i = 0; i < n; i++)
+            {
+                var c = overlap[i];
+                var rb = c.attachedRigidbody;
+                if (rb && rb.CompareTag("Loot") && !c.isTrigger) h.wrap.Add(c);
+            }
+        }
+        return h.wrap.Count > 0;
+    }
+
+    readonly Collider[] overlap = new Collider[16];
+
+    Vector3 PalmCenter(Hand h)
+    {
+        if (h.fingers == null || h.fingers.Length == 0) return h.hand.position;
+        Vector3 s = Vector3.zero; int n = 0;
+        foreach (var f in h.fingers) if (!f.isThumb) { s += f.bones[0].position; n++; }
+        return n > 0 ? Vector3.Lerp(h.hand.position, s / n, 0.7f) : h.hand.position;
+    }
+
+    /// Наибольший сгиб в [lo, hi], при котором фаланги пальца ещё не входят в предмет (бинарный поиск).
+    float WrapCurl(Finger f, float lo, float hi, List<Collider> cols)
+    {
+        Pose(f, hi);
+        if (!Touches(f, cols)) return hi;
+        Pose(f, lo);
+        if (Touches(f, cols)) return lo;
+        for (int i = 0; i < 6; i++)
+        {
+            float mid = (lo + hi) * 0.5f;
+            Pose(f, mid);
+            if (Touches(f, cols)) hi = mid; else lo = mid;
+        }
+        return lo;
+    }
+
+    bool Touches(Finger f, List<Collider> cols)
+    {
+        float r = fingerRadius;
+        for (int k = 0; k < 3; k++)
+        {
+            var b = f.bones[k];
+            Vector3 a = b.position;
+            Vector3 e = k < 2 ? f.bones[k + 1].position : (b.childCount > 0 ? b.GetChild(0).position : a + b.up * 0.02f);
+            Vector3 m = (a + e) * 0.5f;
+            foreach (var c in cols)
+            {
+                if (!c) continue;
+                // середина и конец фаланги: ближе радиуса пальца к поверхности (или внутри) — касание
+                if (Near(c, m, r) || Near(c, e, r)) return true;
+            }
+        }
+        return false;
+    }
+
+    static bool Near(Collider c, Vector3 p, float r)
+    {
+        // ClosestPoint работает только с выпуклыми коллайдерами; у невыпуклого меша берём его габарит
+        if (c is MeshCollider mc && !mc.convex) return c.bounds.SqrDistance(p) < r * r;
+        return (c.ClosestPoint(p) - p).sqrMagnitude < r * r;
     }
 
     /// Для тестов и ПК-режима: задать хват вручную (0…1).

@@ -29,6 +29,10 @@ public class GorillaFinalRig : MonoBehaviour
         [Tooltip("Доп. поворот кисти в осях контроллера (градусы). Подбирается так, чтобы при естественном хвате " +
                  "контроллера перед собой ладонь обезьяны смотрела вниз. Можно крутить прямо в Play Mode.")]
         public Vector3 rotationOffset;
+        [Tooltip("Основания большого и среднего пальцев. Если заданы и включён neutralFromBind, «нейтральный» хват " +
+                 "контроллера считается из позы привязки (вперёд — вдоль пальцев, вверх — к большому пальцу), " +
+                 "а не из предположения «руки в T-позе». Нужно моделям, у которых руки в привязке опущены (Gorilla_V4).")]
+        public Transform thumbBase, fingerBase;
 
         [HideInInspector] public Vector3 upperBindPos;
         [HideInInspector] public Quaternion upperBindRot, lowerBindRot, handBindRot;
@@ -53,8 +57,26 @@ public class GorillaFinalRig : MonoBehaviour
     [Tooltip("Правая кисть = точное зеркальное отражение левой (модель симметрична, а оси костей правой кисти " +
              "в риге Tripo перекручены). Настраивается только Rotation Offset левой руки.")]
     public bool mirrorRightFromLeft = true;
+    [Tooltip("Нейтральный хват контроллера — из позы привязки кисти (см. Limb.thumbBase / fingerBase)")]
+    public bool neutralFromBind;
 
-    Quaternion headBind;
+    [Header("Шея и торс")]
+    [Tooltip("Кость шеи: берёт на себя часть наклона и поворота головы")]
+    public Transform neckBone;
+    [Range(0f, 1f), Tooltip("Доля поворота головы, которую делает шея (остальное — голова)")]
+    public float neckShare = 0.35f;
+    [Tooltip("Торс догоняет поворот головы плавно (шея доворачивает его), а не поворачивается мгновенно")]
+    public bool smoothBodyYaw;
+    [Tooltip("Скорость, с которой торс догоняет взгляд (1/с)")]
+    public float bodyYawSpeed = 4f;
+    [Tooltip("Насколько голова может повернуться относительно торса, прежде чем потянуть его (градусы)")]
+    public float maxNeckYaw = 50f;
+
+    Quaternion headBind, neckBind, headBindRel;
+    Vector3 neckLocal;
+    float bodyYaw;
+    int yawFrame = -1;
+    bool yawInit;
     bool init;
 
     void Awake() => Init();
@@ -65,8 +87,13 @@ public class GorillaFinalRig : MonoBehaviour
     void Init()
     {
         if (init) return;
-        if (headBone) headBind = headBone.localRotation;
         var rootInv = Quaternion.Inverse(transform.rotation);
+        if (headBone) { headBind = headBone.localRotation; headBindRel = rootInv * headBone.rotation; }
+        if (neckBone)
+        {
+            neckBind = neckBone.localRotation;
+            neckLocal = transform.InverseTransformPoint(neckBone.position);   // точка поворота головы (в осях корня)
+        }
         foreach (var l in new[] { left, right })
         {
             if (!l.upper || !l.lower || !l.hand) continue;
@@ -76,27 +103,69 @@ public class GorillaFinalRig : MonoBehaviour
             l.handBindRot = l.hand.localRotation;
             l.lenUpper = Vector3.Distance(l.upper.position, l.lower.position);
             l.lenLower = Vector3.Distance(l.lower.position, l.hand.position);
-            // В T-позе: контроллер смотрит вдоль руки наружу, ладонь вниз
-            Quaternion neutral = Quaternion.Euler(0f, 90f * l.side, 0f) * Quaternion.Euler(0f, 0f, 90f * l.side);
             l.handBindRel = rootInv * l.hand.rotation;
-            l.handFromController = Quaternion.Inverse(neutral) * l.handBindRel;
+            l.handFromController = Quaternion.Inverse(Neutral(l, rootInv)) * l.handBindRel;
         }
         init = true;
     }
+
+    /// Поворот контроллера (в осях корня), при котором кисть стоит в позе привязки.
+    Quaternion Neutral(Limb l, Quaternion rootInv)
+    {
+        if (neutralFromBind && l.thumbBase && l.fingerBase)
+        {
+            // вперёд — вдоль пальцев, вверх — к большому пальцу (так контроллер лежит в кулаке)
+            Vector3 fwd = rootInv * (l.fingerBase.position - l.hand.position);
+            Vector3 up = rootInv * (l.thumbBase.position - l.hand.position);
+            up = Vector3.ProjectOnPlane(up, fwd);
+            if (fwd.sqrMagnitude > 1e-10f && up.sqrMagnitude > 1e-10f) return Quaternion.LookRotation(fwd, up);
+        }
+        // В T-позе: контроллер смотрит вдоль руки наружу, ладонь вниз
+        return Quaternion.Euler(0f, 90f * l.side, 0f) * Quaternion.Euler(0f, 0f, 90f * l.side);
+    }
+
+    /// Поворот торса по Y: сразу за шлемом или плавно (шея доворачивает торс), не дальше maxNeckYaw от взгляда.
+    float BodyYaw(float hmdYaw)
+    {
+        if (!smoothBodyYaw || !yawInit) { yawInit = true; bodyYaw = hmdYaw; yawFrame = Time.frameCount; return bodyYaw; }
+        if (yawFrame != Time.frameCount)            // UpdateRig зовётся дважды за кадр — интегрируем один раз
+        {
+            yawFrame = Time.frameCount;
+            float k = 1f - Mathf.Exp(-bodyYawSpeed * Time.deltaTime);
+            bodyYaw += Mathf.DeltaAngle(bodyYaw, hmdYaw) * k;
+            float diff = Mathf.DeltaAngle(bodyYaw, hmdYaw);
+            if (Mathf.Abs(diff) > maxNeckYaw) bodyYaw = hmdYaw - Mathf.Sign(diff) * maxNeckYaw;
+        }
+        return bodyYaw;
+    }
+
+    /// Мгновенно развернуть торс за взглядом (телепорт, спавн).
+    public void SnapBody() => yawInit = false;
 
     public void UpdateRig()
     {
         if (!head) return;
         Init();
-        var yaw = Quaternion.Euler(0f, head.eulerAngles.y, 0f);
+        float hmdYaw = head.eulerAngles.y;
+        var yaw = Quaternion.Euler(0f, BodyYaw(hmdYaw), 0f);
+        // голова может смотреть в сторону от торса — тогда глаза поворачиваются вокруг шеи, а торс стоит на месте
+        var rel = Quaternion.Euler(0f, Mathf.DeltaAngle(bodyYaw, hmdYaw), 0f);
+        Vector3 s = transform.lossyScale;
         Vector3 eye = eyeLocal + Vector3.forward * eyeForwardOffset; // глаза модели чуть позади камеры
-        transform.SetPositionAndRotation(head.position - yaw * Vector3.Scale(eye, transform.lossyScale), yaw);
+        Vector3 pivot = neckBone ? neckLocal : eyeLocal;
+        transform.SetPositionAndRotation(
+            head.position - yaw * Vector3.Scale(pivot, s) - rel * (yaw * Vector3.Scale(eye - pivot, s)), yaw);
 
+        var tilt = head.rotation * Quaternion.Inverse(yaw);              // поворот шлема относительно торса
+        if (neckBone)
+        {
+            neckBone.localRotation = neckBind;
+            neckBone.rotation = Quaternion.Slerp(Quaternion.identity, tilt, neckShare) * neckBone.rotation;
+        }
         if (headBone)
         {
             headBone.localRotation = headBind;
-            var tilt = head.rotation * Quaternion.Inverse(yaw);
-            headBone.rotation = tilt * headBone.rotation;
+            headBone.rotation = tilt * (yaw * headBindRel);              // голова целиком за шлемом
         }
         Solve(left);
         Solve(right);
@@ -109,7 +178,7 @@ public class GorillaFinalRig : MonoBehaviour
 
     /// Кости, которые риг сам выставляет каждый кадр (голова и обе руки).
     public bool Drives(Transform bone) =>
-        bone && (bone == headBone || bone == left.upper || bone == left.lower || bone == left.hand ||
+        bone && (bone == headBone || bone == neckBone || bone == left.upper || bone == left.lower || bone == left.hand ||
                  bone == right.upper || bone == right.lower || bone == right.hand);
 
     /// Отражение поворота через плоскость YZ (лево ↔ право в осях корня).

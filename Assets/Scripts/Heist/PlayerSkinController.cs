@@ -3,6 +3,7 @@ using UnityEngine.InputSystem;
 
 /// <summary>
 /// Меняет цвет шерсти обезьяны (скины). Текстура шерсти светлая, поэтому итоговый цвет = цвет скина × текстура.
+/// Gorilla_V4 (useDetailTint): один материал, шерсть красится detail-картой по маске — см. TintTexture.
 /// Использует MaterialPropertyBlock: общий материал M_Monkey_Fur не меняется, у каждого игрока свой цвет.
 /// Выбранный цвет сохраняется в PlayerPrefs и восстанавливается при следующем запуске.
 /// </summary>
@@ -14,6 +15,9 @@ public class PlayerSkinController : MonoBehaviour
     public Renderer[] furRenderers;
     [Tooltip("Если задан — перекрашиваются только слоты с этим материалом (серый живот и морда остаются как есть)")]
     public Material furMaterial;
+    [Tooltip("Один материал на всю модель (Gorilla_V4): шерсть красится detail-картой URP Lit по маске шерсти " +
+             "(альфа текстуры), серые грудь, лицо и кисти не меняются. Цвет — крошечная текстура 4×4 на каждый цвет.")]
+    public bool useDetailTint;
     public Color furColor = new Color(0.17f, 0.17f, 0.19f);
     [Tooltip("Загружать сохранённый цвет из PlayerPrefs при старте")]
     public bool loadSavedColor = true;
@@ -87,10 +91,40 @@ public class PlayerSkinController : MonoBehaviour
         return PlayerPrefs.HasKey(PrefsKey) && ColorUtility.TryParseHtmlString(PlayerPrefs.GetString(PrefsKey), out c);
     }
 
+    static readonly int DetailMapId = Shader.PropertyToID("_DetailAlbedoMap");
+    static readonly System.Collections.Generic.Dictionary<Color32, Texture2D> tintCache = new System.Collections.Generic.Dictionary<Color32, Texture2D>();
+
+    /// Текстура 4×4 цвета шерсти (sRGB) — одна на цвет, общая для всех горилл.
+    public static Texture2D TintTexture(Color c)
+    {
+        Color32 key = c;
+        key.a = 255;
+        if (tintCache.TryGetValue(key, out var t) && t) return t;
+        t = new Texture2D(4, 4, TextureFormat.RGBA32, false, false) { name = "FurTint", filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp, hideFlags = HideFlags.DontSave };
+        var px = new Color32[16];
+        for (int i = 0; i < 16; i++) px[i] = key;
+        t.SetPixels32(px);
+        t.Apply(false, true);                                   // без копии в памяти CPU
+        tintCache[key] = t;
+        return t;
+    }
+
     void Apply()
     {
         if (furRenderers == null) return;
         block ??= new MaterialPropertyBlock();
+        if (useDetailTint)
+        {
+            var tex = TintTexture(furColor);
+            foreach (var r in furRenderers)
+            {
+                if (r == null) continue;
+                r.GetPropertyBlock(block);
+                block.SetTexture(DetailMapId, tex);
+                r.SetPropertyBlock(block);
+            }
+            return;
+        }
         foreach (var r in furRenderers)
         {
             if (r == null) continue;
