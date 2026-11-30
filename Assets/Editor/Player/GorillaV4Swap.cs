@@ -325,43 +325,97 @@ public static class GorillaV4Swap
 
         // ---- головные уборы и цепь — по новой голове
         var newHb = Baked(head);
-        var cos = avatar.GetComponent<PlayerCosmetics>();
-        int seated = 0;
-        if (cos && cos.items != null)
-            foreach (var item in cos.items.Where(i => i))
-            {
-                var slot = GameSession.SlotOf(item.name);
-                if (slot == GameSession.CosmeticSlot.Headwear)
-                {
-                    var rs = item.GetComponentsInChildren<Renderer>(true);
-                    if (rs.Length == 0) continue;
-                    var ib = Bounds(rs);
-                    float k = newHb.size.x * 0.62f / Mathf.Max(0.01f, ib.size.x);   // убор — по ширине новой головы
-                    item.transform.localScale *= k;
-                    ib = Bounds(rs);
-                    float seat = HeadSeat(head, new Vector3(newHb.center.x, 0, newHb.center.z), ib.extents.x * 0.85f);
-                    if (float.IsNaN(seat)) seat = newHb.max.y - 0.03f;
-                    item.transform.position += new Vector3(newHb.center.x - ib.center.x, seat - 0.008f - ib.min.y, newHb.center.z - ib.center.z);
-                    seated++;
-                }
-                else if (slot == GameSession.CosmeticSlot.Neck)
-                {
-                    // цепь — на шее: верх цепи под подбородком новой головы, по центру шеи
-                    var rs = item.GetComponentsInChildren<Renderer>(true);
-                    if (rs.Length == 0) continue;
-                    var ib = Bounds(rs);
-                    float k = newHb.size.x * 1.15f / Mathf.Max(0.01f, ib.size.x);
-                    item.transform.localScale *= k;
-                    ib = Bounds(rs);
-                    Vector3 neck = B("Neck").position;
-                    item.transform.position += new Vector3(neck.x - ib.center.x, newHb.min.y + 0.01f - ib.max.y, neck.z + 0.02f * S - ib.center.z);
-                    seated++;
-                }
-            }
+        int seated = SeatCosmetics(avatar, head, B("Neck"), S);
 
         int tris = body.sharedMesh.triangles.Length / 3 + head.sharedMesh.triangles.Length / 3;
         log.AppendLine($"  {who}: scale {model.localScale.x:F3} (S {S:F3}), attachments moved {moved}, refs remapped {remapped}, palm {palm:F3}, " +
                        $"cosmetics re-seated {seated}, head {newHb.size:F3}, tris {tris}, grabbers L {(pose && pose.left.grabber ? "ok" : "-")} R {(pose && pose.right.grabber ? "ok" : "-")}{(leftOk ? "" : " LEFT/RIGHT MISMATCH")}");
+    }
+
+    /// Посадка косметики на голову и шею V4 (абсолютные размеры — повторный запуск даёт то же самое):
+    ///  • головной убор — по ширине головы, опущен до высоты, где череп становится шире внутреннего радиуса убора
+    ///    (обхватывает голову, а не стоит на макушке);
+    ///  • цепь — по ширине плеч V4, верх — у основания шеи.
+    static int SeatCosmetics(Transform avatar, SkinnedMeshRenderer head, Transform neck, float S)
+    {
+        var cos = avatar.GetComponent<PlayerCosmetics>();
+        if (!cos || cos.items == null) return 0;
+        var m = new Mesh(); head.BakeMesh(m, true);
+        var vs = m.vertices.Select(v => head.transform.TransformPoint(v)).ToArray();
+        Object.DestroyImmediate(m);
+        float top = vs.Max(v => v.y), bottom = vs.Min(v => v.y), h = top - bottom;
+        var hb = new Bounds(vs[0], Vector3.zero); foreach (var v in vs) hb.Encapsulate(v);
+        // центр черепа — по верхней четверти головы (морда и уши его не сдвигают)
+        var crown = vs.Where(v => v.y > top - h * 0.25f).ToArray();
+        float cx = crown.Average(v => v.x), cz = crown.Average(v => v.z);
+        int n = 0;
+        foreach (var item in cos.items.Where(i => i))
+        {
+            var slot = GameSession.SlotOf(item.name);
+            var rs = item.GetComponentsInChildren<Renderer>(true);
+            if (rs.Length == 0) continue;
+            if (slot == GameSession.CosmeticSlot.Headwear)
+            {
+                // обод — на высоте 13 % роста головы ниже макушки (над маской грабителя), по обхвату черепа там
+                float seat = top - h * 0.13f;
+                var slab = vs.Where(v => Mathf.Abs(v.y - seat) < 0.012f)
+                             .Select(v => new Vector2(v.x - cx, v.z - cz).magnitude).OrderBy(d => d).ToArray();
+                float skullR = slab.Length >= 6 ? slab[(int)(slab.Length * 0.85f)] : hb.extents.x * 0.6f;
+                var ib = Bounds(rs);
+                item.transform.localScale *= skullR * 1.06f / Mathf.Max(0.005f, ib.extents.x * 0.88f);
+                ib = Bounds(rs);
+                item.transform.position += new Vector3(cx - ib.center.x, seat - 0.012f - ib.min.y, cz - ib.center.z);
+                n++;
+            }
+            else if (slot == GameSession.CosmeticSlot.Neck)
+            {
+                var ib = Bounds(rs);
+                item.transform.localScale *= 0.34f * S / Mathf.Max(0.01f, ib.size.x);
+                ib = Bounds(rs);
+                Vector3 nk = neck.position;
+                item.transform.position += new Vector3(nk.x - ib.center.x, nk.y + 0.035f * S - ib.max.y, nk.z + 0.012f * S - ib.center.z);
+                n++;
+            }
+        }
+        return n;
+    }
+
+    /// Пересадить косметику на всех гориллах V4 (VR, сеть, ПК-гориллы в сценах) — без замены модели.
+    [MenuItem("Tools/Heist/Player/Gorilla V4 Re-seat Cosmetics")]
+    public static string ReseatAll()
+    {
+        var sb = new StringBuilder("[GorillaV4 re-seat]\n");
+        for (int i = 0; i < SceneManager.sceneCount; i++)
+            if (SceneManager.GetSceneAt(i).isDirty) return sb.AppendLine("ERROR: есть несохранённая сцена").ToString();
+        var setup = EditorSceneManager.GetSceneManagerSetup();
+        int Do(GorillaFinalRig rig)
+        {
+            var bones = rig.GetComponentsInChildren<Transform>(true);
+            var head = rig.GetComponentsInChildren<SkinnedMeshRenderer>(true).FirstOrDefault(s => s.name == "Head");
+            var neck = bones.FirstOrDefault(t => t.name == "Neck");
+            var le = bones.FirstOrDefault(t => t.name == "Left_Eye"); var re = bones.FirstOrDefault(t => t.name == "Right_Eye");
+            if (!head || !neck || !le || !re || !bones.Any(t => t.name == "Breath")) return 0;
+            return SeatCosmetics(rig.transform, head, neck, Vector3.Distance(le.position, re.position) / EyeSpacing);
+        }
+        try
+        {
+            foreach (var path in new[] { VRPrefab, NetPrefab })
+            {
+                var root = PrefabUtility.LoadPrefabContents(path);
+                try { int c = root.GetComponentsInChildren<GorillaFinalRig>(true).Sum(Do); PrefabUtility.SaveAsPrefabAsset(root, path); sb.AppendLine($"  {Path.GetFileNameWithoutExtension(path)}: {c}"); }
+                finally { PrefabUtility.UnloadPrefabContents(root); }
+            }
+            foreach (var path in new[] { HubPath, HeistPath })
+            {
+                var scene = EditorSceneManager.OpenScene(path, OpenSceneMode.Single);
+                int c = Object.FindObjectsByType<GorillaFinalRig>(FindObjectsInactive.Include)
+                    .Where(r => !(PrefabUtility.IsPartOfPrefabInstance(r) && PrefabUtility.GetPrefabAssetPathOfNearestInstanceRoot(r) == VRPrefab)).Sum(Do);
+                EditorSceneManager.MarkSceneDirty(scene); EditorSceneManager.SaveScene(scene);
+                sb.AppendLine($"  {scene.name}: {c}");
+            }
+        }
+        finally { if (setup.Length > 0) EditorSceneManager.RestoreSceneManagerSetup(setup); }
+        return sb.ToString();
     }
 
     /// Корень игрока этой гориллы: самый верхний предок, в котором нет другой гориллы (ПК- и VR-игрок могут лежать рядом).
