@@ -67,6 +67,9 @@ public class GorillaFinalRig : MonoBehaviour
              "плечо не перекручивается, локоть гнётся «как надо» (важно для моделей с опущенными в привязке руками). " +
              "Если рука в привязке прямая (T-поза), работает прежний способ.")]
     public bool hingeElbow = true;
+    [Tooltip("Куда смотрят локти в режиме локтя-шарнира (в осях корня, x — наружу, y — вниз, z — назад). " +
+             "Назад и чуть наружу, как у обезьяны; «наружу-вниз» (elbowHint) разводил локти крабом")]
+    public Vector3 hingeElbowHint = new Vector3(0.25f, -0.3f, -1f);
 
     [Header("Шея и торс")]
     [Tooltip("Кость шеи: берёт на себя часть наклона и поворота головы")]
@@ -240,7 +243,8 @@ public class GorillaFinalRig : MonoBehaviour
         Vector3 toT = wrist - A;
         float d = Mathf.Clamp(toT.magnitude, Mathf.Abs(a - b) + 1e-3f, a + b - 1e-3f);
         Vector3 n = toT.sqrMagnitude > 1e-8f ? toT.normalized : transform.forward;
-        Vector3 hint = transform.rotation * new Vector3(elbowHint.x * l.side, elbowHint.y, elbowHint.z);
+        Vector3 eh = hingeElbow && l.hasBend ? hingeElbowHint : elbowHint;
+        Vector3 hint = transform.rotation * new Vector3(eh.x * l.side, eh.y, eh.z);
         Vector3 pole = Vector3.ProjectOnPlane(hint, n);
         if (pole.sqrMagnitude < 1e-6f) pole = Vector3.ProjectOnPlane(-transform.up, n);
         pole.Normalize();
