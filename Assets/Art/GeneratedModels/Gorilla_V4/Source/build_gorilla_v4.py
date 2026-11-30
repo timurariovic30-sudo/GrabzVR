@@ -324,6 +324,7 @@ while v in prev: pv, e = prev[v]; path_edges.append(e); v = pv
 assert v is cL and path_edges, "разрез рта: нет цепочки рёбер по борозде"
 path_pts = [g(cL.co)] + [g(e.verts[0].co) for e in path_edges] + [g(cR.co)]
 print(f"MOUTH: groove verts {len(groove)}, slit edges {len(path_edges)}, corners x {g(cL.co).x:.4f} .. {g(cR.co).x:.4f}")
+MOUTH_CORNERS = [g(cL.co).copy(), g(cR.co).copy()]
 print("SLIT", [tuple(round(c, 4) for c in g(v.co)) for e in path_edges for v in e.verts])
 print("GROOVE", sorted([tuple(round(c, 4) for c in g(v.co)) for v in groove]))
 LIP_PTS = sorted({(round(p.x, 5), round(p.y, 5)) for e in path_edges for p in (g(e.verts[0].co), g(e.verts[1].co))})
@@ -569,6 +570,10 @@ w_lat = 1 - np_smooth(0.045, 0.085, np.abs(x - CX))
 w_dep = np_smooth(-0.01, 0.06, z)
 w_low = np_smooth(0.675, 0.715, y)
 w_lip = np.where(lower, 1.0, np_smooth(ly, ly - 0.016, y))
+# уголки рта (общие для губ) — 40 % челюсти: при открытии чуть опускаются, щёки и нижняя губа не перекашиваются
+for c in MOUTH_CORNERS:
+    near_c = np.linalg.norm(Pg - np.array(tuple(c)), axis=1) < 0.004
+    w_lip[near_c] = np.maximum(w_lip[near_c], 0.4)
 w_jaw = np.clip(w_lat * w_dep * w_low * w_lip, 0, 1)
 w_jaw[y > 0.80] = 0
 Wb = Wb * (1 - w_jaw[:, None]); Wb[:, BI["Jaw"]] += w_jaw

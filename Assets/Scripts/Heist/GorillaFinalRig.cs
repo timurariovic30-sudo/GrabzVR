@@ -38,6 +38,10 @@ public class GorillaFinalRig : MonoBehaviour
         [HideInInspector] public Quaternion upperBindRot, lowerBindRot, handBindRot;
         [HideInInspector] public Quaternion handFromController, handBindRel;
         [HideInInspector] public float lenUpper, lenLower;
+        // сгиб локтя в позе привязки (в осях корня): направления плеча и предплечья, нормаль плоскости сгиба
+        [System.NonSerialized] public Vector3 upperDir0, lowerDir0, bend0;
+        [System.NonSerialized] public Quaternion upperBindRel, lowerBindRel;
+        [System.NonSerialized] public bool hasBend;
     }
 
     public Transform head;            // камера игрока
@@ -59,6 +63,10 @@ public class GorillaFinalRig : MonoBehaviour
     public bool mirrorRightFromLeft = true;
     [Tooltip("Нейтральный хват контроллера — из позы привязки кисти (см. Limb.thumbBase / fingerBase)")]
     public bool neutralFromBind;
+    [Tooltip("Локоть-шарнир: ось сгиба локтя из позы привязки совмещается с плоскостью руки, которую решил IK, — " +
+             "плечо не перекручивается, локоть гнётся «как надо» (важно для моделей с опущенными в привязке руками). " +
+             "Если рука в привязке прямая (T-поза), работает прежний способ.")]
+    public bool hingeElbow = true;
 
     [Header("Шея и торс")]
     [Tooltip("Кость шеи: берёт на себя часть наклона и поворота головы")]
@@ -105,6 +113,13 @@ public class GorillaFinalRig : MonoBehaviour
             l.lenLower = Vector3.Distance(l.lower.position, l.hand.position);
             l.handBindRel = rootInv * l.hand.rotation;
             l.handFromController = Quaternion.Inverse(Neutral(l, rootInv)) * l.handBindRel;
+            l.upperBindRel = rootInv * l.upper.rotation;
+            l.lowerBindRel = rootInv * l.lower.rotation;
+            l.upperDir0 = (rootInv * (l.lower.position - l.upper.position)).normalized;
+            l.lowerDir0 = (rootInv * (l.hand.position - l.lower.position)).normalized;
+            Vector3 bend = Vector3.Cross(l.upperDir0, l.lowerDir0);
+            l.hasBend = bend.magnitude > 0.08f;                          // локоть в привязке согнут хотя бы на ~5°
+            l.bend0 = l.hasBend ? bend.normalized : Vector3.zero;
         }
         init = true;
     }
@@ -232,9 +247,24 @@ public class GorillaFinalRig : MonoBehaviour
         float cosA = Mathf.Clamp((a * a + d * d - b * b) / (2f * a * d), -1f, 1f);
         Vector3 elbow = A + n * (a * cosA) + pole * (a * Mathf.Sqrt(1f - cosA * cosA));
 
-        l.upper.rotation = Quaternion.FromToRotation(l.lower.position - A, elbow - A) * l.upper.rotation;
         Vector3 W = A + n * d;
-        l.lower.rotation = Quaternion.FromToRotation(l.hand.position - l.lower.position, W - l.lower.position) * l.lower.rotation;
+        if (hingeElbow && l.hasBend)
+        {
+            // шарнир: рамка (направление кости, нормаль сгиба) из привязки → такая же рамка решения IK
+            Quaternion root = transform.rotation;
+            Vector3 u1 = elbow - A, w1 = W - elbow;
+            Vector3 n1 = Vector3.Cross(u1, w1);
+            if (n1.sqrMagnitude < 1e-12f) n1 = Vector3.Cross(pole, n);            // рука почти прямая — плоскость по полюсу
+            Quaternion bindU = Quaternion.LookRotation(root * l.upperDir0, root * l.bend0);
+            Quaternion bindL = Quaternion.LookRotation(root * l.lowerDir0, root * l.bend0);
+            l.upper.rotation = Quaternion.LookRotation(u1, n1) * Quaternion.Inverse(bindU) * (root * l.upperBindRel);
+            l.lower.rotation = Quaternion.LookRotation(w1, n1) * Quaternion.Inverse(bindL) * (root * l.lowerBindRel);
+        }
+        else
+        {
+            l.upper.rotation = Quaternion.FromToRotation(l.lower.position - A, elbow - A) * l.upper.rotation;
+            l.lower.rotation = Quaternion.FromToRotation(l.hand.position - l.lower.position, W - l.lower.position) * l.lower.rotation;
+        }
 
         // 5) скрутку кисти частично отдаём предплечью (вращение вокруг его оси не сдвигает локоть и запястье)
         Vector3 axis = W - l.lower.position;

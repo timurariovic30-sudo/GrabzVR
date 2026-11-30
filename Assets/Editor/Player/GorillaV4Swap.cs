@@ -288,7 +288,7 @@ public static class GorillaV4Swap
         var jaw = B("Jaw");
         mouth.jaw = jaw;
         mouth.jawAxis = (Quaternion.Inverse(jaw.rotation) * avatar.right).normalized;
-        mouth.jawOpenAngle = 16f;
+        mouth.jawOpenAngle = 11f;                                          // 16° — рот «перекашивало» на низкополигональном лице
         mouth.mouthHole = null; mouth.mouthRenderers = new Renderer[0];
         EditorUtility.SetDirty(mouth);
 
