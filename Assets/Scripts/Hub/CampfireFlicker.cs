@@ -26,6 +26,7 @@ public class CampfireFlicker : MonoBehaviour
         float k = 1f + (n - 0.5f) * 2f * flicker;
         if (fireLight) { fireLight.intensity = baseIntensity * k; fireLight.range = 8f + (k - 1f) * 1.5f; }
         if (emberRenderers == null) return;
+        mpb ??= new MaterialPropertyBlock();   // без перезагрузки сцены при входе в Play Mode Awake может не вызваться
         mpb.SetColor(EmissionId, emberColor * (1.6f + 1.2f * n));
         foreach (var r in emberRenderers) if (r) r.SetPropertyBlock(mpb);
     }

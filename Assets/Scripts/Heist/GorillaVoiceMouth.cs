@@ -58,8 +58,24 @@ public class GorillaVoiceMouth : MonoBehaviour
     [Tooltip("Насколько рот растягивается вширь при полном открытии (доля ширины)")]
     [Range(0f, 0.5f)] public float stretch = 0.18f;
 
+    [Header("Шумоподавление")]
+    [Tooltip("Порог открытия рта следит за фоновым шумом микрофона (вентиляторы, звук игры из колонок): " +
+             "постоянный шум запоминается и рот не открывает, открывает только голос заметно громче фона")]
+    public bool adaptiveNoiseGate = true;
+    [Tooltip("Во сколько раз голос должен быть громче фонового шума")]
+    public float noiseMultiplier = 2.5f;
+    [Tooltip("Скорость, с которой оценка шума поднимается к текущему уровню (1/с) — медленно, чтобы речь её не «съедала»")]
+    public float noiseRise = 0.12f;
+    [Tooltip("Скорость, с которой оценка шума опускается (1/с) — быстро")]
+    public float noiseFall = 4f;
+
     [Tooltip("Тест без микрофона: рот хлопает, будто горилла болтает")]
     public bool simulateTalking;
+
+    float noiseEst = -1f;
+
+    /// Текущая оценка фонового шума (для отладки).
+    public float NoiseEstimate => noiseEst;
 
     /// Текущее раскрытие рта 0…1.
     public float Openness { get; private set; }
@@ -78,7 +94,17 @@ public class GorillaVoiceMouth : MonoBehaviour
     void LateUpdate()
     {
         if (net && net.IsHiddenSelf) return; // своя невидимая сетевая копия — рендеры выключены сетью
-        float target = LevelToOpen(ReadLevel(), noiseFloor, gain * extraGain, openCurve);
+        float level = ReadLevel();
+        float floor = noiseFloor;
+        if (adaptiveNoiseGate && !simulateTalking)
+        {
+            // оценка шума: быстро вниз (тишина), медленно вверх (постоянный фон); речь — короткие всплески — её не поднимает
+            if (noiseEst < 0f) noiseEst = level;
+            float rate = level < noiseEst ? noiseFall : noiseRise;
+            noiseEst = Mathf.Lerp(noiseEst, level, 1f - Mathf.Exp(-rate * Time.deltaTime));
+            floor = Mathf.Max(noiseFloor, noiseEst * noiseMultiplier);
+        }
+        float target = LevelToOpen(level, floor, gain * extraGain, openCurve);
         float speed = target > Openness ? attack : release;
         Openness = Mathf.Lerp(Openness, target, 1f - Mathf.Exp(-speed * Time.deltaTime));
         Apply(Openness);
