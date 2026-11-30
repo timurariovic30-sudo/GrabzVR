@@ -11,7 +11,7 @@ using UnityEngine;
 [InitializeOnLoad]
 static class GorillaV4DiagRunOnce
 {
-    const string Done = "Logs/GorillaV4Diag.run3.done";
+    const string Done = "Logs/GorillaV4Diag.run4.done";
     static GorillaV4DiagRunOnce() => EditorApplication.update += Poll;
     static void Poll()
     {
