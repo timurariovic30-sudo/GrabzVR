@@ -38,11 +38,24 @@ public class DesktopAvatarDriver : MonoBehaviour
         var yaw = Quaternion.Euler(0f, cam.eulerAngles.y, 0f);
         Vector3 l = new Vector3(-restOffset.x, restOffset.y, restOffset.z + Mathf.Sin(phase) * k);
         Vector3 r = new Vector3(restOffset.x, restOffset.y, restOffset.z - Mathf.Sin(phase) * k);
-        leftTarget.SetPositionAndRotation(cam.position + yaw * l, yaw);
-        rightTarget.SetPositionAndRotation(cam.position + yaw * r, yaw);
-
-        if (grabber && grabber.Held)
-            rightTarget.position = grabber.Held.transform.position;
+        Vector3 lp = cam.position + yaw * l, rp = cam.position + yaw * r;
+        if (grabber && grabber.Held) rp = grabber.Held.transform.position;
+        leftTarget.SetPositionAndRotation(lp, Relaxed(rig.left, lp, yaw));
+        rightTarget.SetPositionAndRotation(rp, Relaxed(rig.right, rp, yaw));
         // GorillaFinalRig решит IK сам в своём LateUpdate (он выполняется позже)
+    }
+
+    [Tooltip("Насколько кисть продолжает линию руки (1) или смотрит строго вперёд, как контроллер в VR (0)")]
+    [Range(0f, 1f)] public float wristRelax = 0.8f;
+
+    /// «Контроллер» без шлема: вдоль линии плечо → кисть (запястье прямое, кисть не загибается вверх),
+    /// большой палец — вверх (после поворота рига ладонь смотрит вниз-назад, как у висящей руки).
+    Quaternion Relaxed(GorillaFinalRig.Limb limb, Vector3 hand, Quaternion yaw)
+    {
+        if (limb == null || !limb.upper) return yaw;
+        Vector3 along = hand - limb.upper.position;
+        if (along.sqrMagnitude < 1e-6f) return yaw;
+        Vector3 fwd = Vector3.Slerp(yaw * Vector3.forward, along.normalized, wristRelax);
+        return Quaternion.LookRotation(fwd, Vector3.up);
     }
 }
