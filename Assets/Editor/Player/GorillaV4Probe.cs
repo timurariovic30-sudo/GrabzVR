@@ -8,12 +8,12 @@ using UnityEngine;
 /// Зонд рук V4 в ИДУЩЕЙ игре (ничего не сохраняет): ждёт Play Mode, берёт активную гориллу (ПК или VR), снимает её
 /// спереди и пишет данные локтей; потом по очереди пробует варианты (без скрутки предплечья, без поворота кисти,
 /// локоть-подсказка назад/наружу) и снимает каждый — видно, что даёт кривизну. Всё возвращает как было.
-/// Отчёт Logs/GorillaV4Probe.txt, снимки HubPreview/GorillaV4_probe_*.png. Повтор не даёт метка Logs/GorillaV4Probe.run1.done.
+/// Отчёт Logs/GorillaV4Probe.txt, снимки HubPreview/GorillaV4_probe_*.png. Повтор не даёт метка Logs/GorillaV4Probe.run2.done.
 /// </summary>
 [InitializeOnLoad]
 static class GorillaV4Probe
 {
-    const string Done = "Logs/GorillaV4Probe.run1.done";
+    const string Done = "Logs/GorillaV4Probe.run2.done";
     static int frame = -1, variant;
     static GorillaFinalRig rig;
     static readonly StringBuilder log = new StringBuilder("[GorillaV4Probe]\n");
