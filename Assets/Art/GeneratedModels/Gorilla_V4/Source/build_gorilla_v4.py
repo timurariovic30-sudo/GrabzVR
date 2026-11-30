@@ -142,30 +142,59 @@ print(f"LIDS painted texels {painted[0]}")
 cover = np.zeros((H0, W0), bool)
 def mark(ix, iy, pos): cover[iy, ix] = True
 for k in ("body", "chest", "ears", "eyeL", "eyeR"): raster_faces(OB[k], lambda P: True, mark)
-# сам край острова тоже бывает «грязным» (JPEG) — внутрь на 1 тексель от края берём цвет соседей поглубже
-inner = cover.copy()
-for dy, dx in ((1, 0), (-1, 0), (0, 1), (0, -1)): inner &= np.roll(cover, (dy, dx), (0, 1))
-known = inner.copy()
-for it in range(10):
-    acc = np.zeros_like(px); cnt = np.zeros((H0, W0))
-    for dy, dx in ((1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1)):
-        acc += np.roll(px * known[..., None], (dy, dx), (0, 1)); cnt += np.roll(known, (dy, dx), (0, 1))
-    grow = (~known) & (cnt > 0)
-    px[grow] = acc[grow] / cnt[grow][:, None]
-    known |= grow
-print(f"PADDING: islands cover {cover.mean() * 100:.1f}% of the atlas, edge texels re-filled {int((cover & ~inner).sum())}")
+# пустые тексели между островами получают цвет БЛИЖАЙШЕГО острова (волной от краёв, без усреднения островов);
+# сами тексели островов не меняются
+known = cover.copy()
+for it in range(8):
+    newly = np.zeros_like(known)
+    for dy, dx in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+        take = (~known) & (~newly) & np.roll(known, (dy, dx), (0, 1))
+        px[take] = np.roll(px, (dy, dx), (0, 1))[take]
+        newly |= take
+    known |= newly
+print(f"PADDING: islands cover {cover.mean() * 100:.1f}% of the atlas, padded texels {int((known & ~cover).sum())}")
 
 # --- маска шерсти: фиолетовый (синий заметно больше зелёного, насыщенность есть)
 r, gg, b = px[..., 0], px[..., 1], px[..., 2]
 mx, mn = px.max(-1), px.min(-1); chroma = mx - mn
 hue_ok = np.clip((b - np.maximum(gg, r * 0.85)) / (chroma + 1e-4) * 2.0, 0, 1)
-mask = np_smooth(0.05, 0.11, chroma) * hue_ok
+raw = np_smooth(0.05, 0.11, chroma) * hue_ok
+# маска почти бинарная: граница шерсть/кожа шириной в тексель (иначе размытый JPEG-край даёт светлую кайму)
+mask = np_smooth(0.4, 0.6, raw)
+# глаза — никогда не шерсть (тёмная радужка с синевой иначе красится в цвет шерсти)
+eyecov = np.zeros((H0, W0), bool)
+def mark_eye(ix, iy, pos): eyecov[iy, ix] = True
+for k in ("eyeL", "eyeR"): raster_faces(OB[k], lambda P: True, mark_eye)
+mask[eyecov] = 0.0
 lin = to_lin(px)
 Y = lin @ np.array([0.2126, 0.7152, 0.0722])
-fur = mask > 0.9
+fur = mask > 0.99
 Ymean = float(Y[fur].mean()); furMean = lin[fur].mean(0)
 grey = 0.5 * np.clip(Y / Ymean, 0, 1.95)
-base_lin = lin * (1 - mask[..., None]) + grey[..., None] * mask[..., None]
+# шерсть у самой кожи (2 текселя) чуть темнее: фильтрация смешивает основу и маску по отдельности, и светлая основа
+# шерсти рядом с серой кожей давала светлую кайму; тёмная полоса выглядит как естественная тень на краю шерсти
+#  (только внутри одного острова развёртки — швы между разными островами не трогаем)
+lab = np.where(cover, np.arange(H0 * W0).reshape(H0, W0), H0 * W0)
+for it in range(3000):
+    prev_lab = lab
+    for dy, dx in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+        lab = np.where(cover, np.minimum(lab, np.roll(lab, (dy, dx), (0, 1))), lab)
+    if np.array_equal(prev_lab, lab): break
+skin = (mask <= 0.01) & cover
+band = np.zeros((H0, W0), bool)
+for dy in range(-2, 3):
+    for dx in range(-2, 3):
+        if (dy, dx) == (0, 0) or abs(dy) + abs(dx) > 2: continue
+        band |= np.roll(skin, (dy, dx), (0, 1)) & (np.roll(lab, (dy, dx), (0, 1)) == lab)
+band &= (mask >= 0.99) & cover
+grey[band] = np.minimum(grey[band], 0.3)
+print(f"MASK: fur texels darkened at the skin border {int(band.sum())}")
+# шерсть: серая яркость (×2·цвет шерсти в шейдере); кожа: как есть;
+# граничные тексели: основа = исходный цвет / множитель шейдера при цвете по умолчанию — с ним граница как в оригинале
+k = 1 - mask[..., None] + mask[..., None] * 2 * furMean[None, None, :]
+edge_base = np.clip(lin / np.maximum(k, 1e-4), 0, 1)
+base_lin = np.where(mask[..., None] >= 0.99, grey[..., None], np.where(mask[..., None] <= 0.01, lin, edge_base))
+print(f"MASK: edge texels {int(((mask > 0.01) & (mask < 0.99)).sum())}")
 print(f"FUR texels {fur.sum()} ({fur.mean() * 100:.1f}%), Ymean {Ymean:.4f}, mean fur sRGB {to_srgb(furMean).round(3)}")
 
 A = np.zeros((1024, 1024, 4), np.float32)
@@ -180,6 +209,59 @@ A[512:1024, 512:1024, :3] = np.clip(hand_col, 0, 1)
 A[0:256, 0:256, :3] = np.array([0.11, 0.035, 0.045]) + rng.normal(0, 0.008, (256, 256, 1))
 A[0:256, 256:512, :3] = np.array([0.72, 0.33, 0.38]) + rng.normal(0, 0.015, (256, 256, 1))
 UV_HAND = (0.52, 0.52, 0.98, 0.98); UV_MOUTH = (0.125, 0.125); UV_TONGUE = (0.375, 0.125)
+# глаза: у Tripo треугольники глаза разбросаны мелкими кусочками по всему атласу — после упрощения меша UV «едут».
+# Поэтому вид глаза спереди запекается в свою плашку (нижний правый квадрант) лучами по исходному плотному глазу,
+# а упрощённый глаз получает простую фронтальную развёртку на неё.
+EYE_PATCH = {"eyeL": (520, 264, 240), "eyeR": (776, 264, 240)}        # x, y (снизу), размер в пикселях атласа 1024
+EYE_PROJ = {}
+def bake_eye(key):
+    ob = OB[key]; me = ob.data; uvl = me.uv_layers.active.data
+    vs = np.array([tuple(g(v.co)) for v in me.vertices])
+    cx_, cy_ = (vs[:, 0].min() + vs[:, 0].max()) / 2, (vs[:, 1].min() + vs[:, 1].max()) / 2
+    half = max(vs[:, 0].max() - vs[:, 0].min(), vs[:, 1].max() - vs[:, 1].min()) * 0.5 * 1.08
+    EYE_PROJ[key] = (cx_, cy_, half)
+    bm_e = bmesh.new(); bm_e.from_mesh(me); bmesh.ops.triangulate(bm_e, faces=bm_e.faces[:])
+    bm_e.faces.ensure_lookup_table(); uvlay = bm_e.loops.layers.uv.active
+    tree = BVHTree.FromBMesh(bm_e)
+    x0, y0, n = EYE_PATCH[key]
+    for j in range(n):
+        for i in range(n):
+            gx = cx_ - half + (i + 0.5) / n * 2 * half; gy = cy_ - half + (j + 0.5) / n * 2 * half
+            hit = tree.ray_cast(G(gx, gy, 0.3), G(0, 0, -1))
+            if hit[0] is None: continue
+            f = bm_e.faces[hit[2]]; a, b2, c2 = [l.vert.co for l in f.loops]
+            p = hit[0]
+            v0, v1, v2 = b2 - a, c2 - a, p - a
+            d00, d01, d11, d20, d21 = v0.dot(v0), v0.dot(v1), v1.dot(v1), v2.dot(v0), v2.dot(v1)
+            den = d00 * d11 - d01 * d01
+            if abs(den) < 1e-18: continue
+            wb = (d11 * d20 - d01 * d21) / den; wc = (d00 * d21 - d01 * d20) / den; wa = 1 - wb - wc
+            uv = wa * f.loops[0][uvlay].uv + wb * f.loops[1][uvlay].uv + wc * f.loops[2][uvlay].uv
+            sx = min(W0 - 1, max(0, int(uv.x * W0))); sy = min(H0 - 1, max(0, int(uv.y * H0)))
+            A[y0 + j, x0 + i, :3] = px_eye[sy, sx]; A[y0 + j, x0 + i, 3] = 1.0      # альфа 1 — временная метка «есть цвет»
+    bm_e.free()
+    # дыры (луч мимо) — цветом соседей, затем альфа = 0 (глаз — не шерсть)
+    reg = A[y0:y0 + n, x0:x0 + n]
+    known_e = reg[..., 3] > 0.5
+    for it in range(n):
+        if known_e.all(): break
+        newly = np.zeros_like(known_e)
+        for dy, dx in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            take = (~known_e) & (~newly) & np.roll(known_e, (dy, dx), (0, 1))
+            reg[take, :3] = np.roll(reg[..., :3], (dy, dx), (0, 1))[take]; newly |= take
+        known_e |= newly
+    reg[..., 3] = 0.0
+def eye_uv(key):
+    cx_, cy_, half = EYE_PROJ[key]; x0, y0, n = EYE_PATCH[key]
+    me = OB[key].data; uvl = me.uv_layers.active.data
+    for poly in me.polygons:
+        for li, vi in zip(poly.loop_indices, poly.vertices):
+            p = g(me.vertices[vi].co)
+            u = (p.x - (cx_ - half)) / (2 * half); v = (p.y - (cy_ - half)) / (2 * half)
+            uvl[li].uv = ((x0 + min(1, max(0, u)) * n) / 1024, (y0 + min(1, max(0, v)) * n) / 1024)
+px_eye = px.copy()                                  # цвет глаз — исходный (до перекраски шерсти)
+for k in ("eyeL", "eyeR"): bake_eye(k)
+print("EYES baked into patches", {k: tuple(round(x, 4) for x in v) for k, v in EYE_PROJ.items()})
 atlas = bpy.data.images.new("Gorilla_V4_BaseColor", 1024, 1024, alpha=True)
 atlas.alpha_mode = "STRAIGHT"
 atlas.pixels.foreach_set(np.clip(A, 0, 1).ravel())
@@ -208,6 +290,7 @@ for k in ("eyeL", "eyeR"):
     bpy.context.view_layer.objects.active = ob
     dm = ob.modifiers.new("d", "DECIMATE"); dm.ratio = 170 / n0; dm.use_collapse_triangulate = True
     bpy.ops.object.modifier_apply(modifier="d")
+    eye_uv(k)                                        # фронтальная развёртка на запечённую плашку глаза
     print(f"EYE {k}: {n0} -> {len(ob.data.polygons)} faces")
 
 # ============================================================================ 4) рот: разрез по дну борозды губ
