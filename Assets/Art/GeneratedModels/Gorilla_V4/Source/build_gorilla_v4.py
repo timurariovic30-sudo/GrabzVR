@@ -371,7 +371,16 @@ for side in (1, -1):
     rad = sum(((p - cen) - ax * (p - cen).dot(ax)).length for p in ring) / len(ring)
     wrist[side] = (cen, rad)
     edges = [e for e in bmb.edges if e.is_boundary and all(near(g(v.co)) for v in e.verts)]
+    # средний UV кромки среза (шерсть предплечья) — заглушке, иначе на манжете полосатый мусор из атласа
+    uvl_b = bmb.loops.layers.uv.active
+    ring_uv = [l[uvl_b].uv.copy() for e in edges for v in e.verts for l in v.link_loops]
     res = bmesh.ops.holes_fill(bmb, edges=edges, sides=0)
+    if ring_uv:
+        mu = sum(ring_uv, Vector((0, 0))) / len(ring_uv)
+        # ближайший к среднему реальный UV кромки (среднее могло попасть между островами)
+        mu = min(ring_uv, key=lambda u: (u - mu).length)
+        for f in res["faces"]:
+            for l in f.loops: l[uvl_b].uv = mu
     print(f"WRIST {'L' if side > 0 else 'R'}: center {tuple(round(x, 4) for x in cen)} r {rad:.4f}, ring {len(ring)} verts, caps {len(res['faces'])}")
 bmesh.ops.triangulate(bmb, faces=[f for f in bmb.faces if len(f.verts) > 4])
 bmb.to_mesh(body.data); bmb.free()
@@ -428,7 +437,7 @@ for side in (1, -1):
     def B(p): return G(*p)                                     # glTF → Blender
     def L(p): return cen + t * p[0] + d * p[1] + back * p[2]
     # запястье: из среза предплечья к ладони (чуть тоньше руки — край меха нависает, как манжета)
-    add_capsule(bmh, B(L((0, -0.028, 0))), B(L((0, 0.030, -0.002))), rad * 0.93, 0.031)
+    add_capsule(bmh, B(L((0, -0.028, 0))), B(L((0, 0.030, -0.002))), rad * 1.0, 0.031)   # закрывает кромку среза
     # ладонь
     add_ellipsoid(bmh, B(L((0.002, 0.048, -0.003))), (B(t) * 0.037, B(d) * 0.046, B(back) * 0.022))
     # пальцы: фаланги-капсулы
@@ -594,6 +603,11 @@ for v in chest.data.vertices:
     poly = body.data.polygons[fi]
     ds = np.array([(body.data.vertices[i].co - loc).length for i in poly.vertices]); ww = 1 / (ds + 1e-5); ww /= ww.sum()
     Wc[v.index] = sum(ww[k] * Wb[i] for k, i in enumerate(poly.vertices))
+# грудь — только торс: веса рук (от подмышек) тянули края пластины наружу серыми полосами
+for n in BONES:
+    if n.startswith(("Left_", "Right_")): Wc[:, BI[n]] = 0.0
+torso = Wc.sum(1) < 1e-6
+Wc[torso, BI["Chest"]] = 1.0
 Wc[:, BI["Breath"]] += 0.06
 set_W(chest, Wc)
 onehot(OB["ears"], "Head"); onehot(OB["eyeL"], "Left_Eye"); onehot(OB["eyeR"], "Right_Eye")
