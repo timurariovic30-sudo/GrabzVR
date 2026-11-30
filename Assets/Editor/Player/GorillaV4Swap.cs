@@ -451,9 +451,10 @@ public static class GorillaV4Swap
                 var baked = new List<GameObject>();
                 foreach (var s in smrs)
                 {
+                    // BakeMesh отдаёт вершины в локальных осях рендерера — копия висит на нём же (масштаб модели учтён)
                     var m = new Mesh(); s.BakeMesh(m, true);
-                    var g = new GameObject(s.name + "_Baked"); SceneManager.MoveGameObjectToScene(g, scene);
-                    g.transform.SetPositionAndRotation(s.transform.position, s.transform.rotation);
+                    var g = new GameObject(s.name + "_Baked");
+                    g.transform.SetParent(s.transform, false);
                     g.AddComponent<MeshFilter>().sharedMesh = m;
                     var mr = g.AddComponent<MeshRenderer>(); mr.sharedMaterials = s.sharedMaterials;
                     var blk = new MaterialPropertyBlock(); s.GetPropertyBlock(blk); mr.SetPropertyBlock(blk);

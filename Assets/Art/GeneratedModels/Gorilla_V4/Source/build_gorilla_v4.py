@@ -137,6 +137,24 @@ def paint_lids(ix, iy, pos):
 raster_faces(OB["body"], lambda P: any(abs(p.x - EYE_C[1 if p.x > CX else -1].x) < 0.05 for p in P) and all(0.8 < p.y < 0.93 and p.z > 0.02 for p in P), paint_lids)
 print(f"LIDS painted texels {painted[0]}")
 
+# --- поля вокруг островов развёртки: фон атласа Tripo светло-лиловый (+ «звон» JPEG по краям), при фильтрации и
+#     мипмапах он подмешивается к краям островов светлыми швами. Края островов размножаем наружу на 8 текселей.
+cover = np.zeros((H0, W0), bool)
+def mark(ix, iy, pos): cover[iy, ix] = True
+for k in ("body", "chest", "ears", "eyeL", "eyeR"): raster_faces(OB[k], lambda P: True, mark)
+# сам край острова тоже бывает «грязным» (JPEG) — внутрь на 1 тексель от края берём цвет соседей поглубже
+inner = cover.copy()
+for dy, dx in ((1, 0), (-1, 0), (0, 1), (0, -1)): inner &= np.roll(cover, (dy, dx), (0, 1))
+known = inner.copy()
+for it in range(10):
+    acc = np.zeros_like(px); cnt = np.zeros((H0, W0))
+    for dy, dx in ((1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1)):
+        acc += np.roll(px * known[..., None], (dy, dx), (0, 1)); cnt += np.roll(known, (dy, dx), (0, 1))
+    grow = (~known) & (cnt > 0)
+    px[grow] = acc[grow] / cnt[grow][:, None]
+    known |= grow
+print(f"PADDING: islands cover {cover.mean() * 100:.1f}% of the atlas, edge texels re-filled {int((cover & ~inner).sum())}")
+
 # --- маска шерсти: фиолетовый (синий заметно больше зелёного, насыщенность есть)
 r, gg, b = px[..., 0], px[..., 1], px[..., 2]
 mx, mn = px.max(-1), px.min(-1); chroma = mx - mn
