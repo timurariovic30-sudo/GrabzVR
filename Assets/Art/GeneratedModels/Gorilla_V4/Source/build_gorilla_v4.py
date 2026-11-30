@@ -240,8 +240,13 @@ def bake_eye(key):
             sx = min(W0 - 1, max(0, int(uv.x * W0))); sy = min(H0 - 1, max(0, int(uv.y * H0)))
             A[y0 + j, x0 + i, :3] = px_eye[sy, sx]; A[y0 + j, x0 + i, 3] = 1.0      # альфа 1 — временная метка «есть цвет»
     bm_e.free()
-    # дыры (луч мимо) — цветом соседей, затем альфа = 0 (глаз — не шерсть)
+    # дыры (луч мимо) и фиолетовые крапинки (кусочки развёртки глаза у Tripo цепляют соседнюю шерсть) —
+    # цветом соседей, затем альфа = 0 (глаз — не шерсть)
     reg = A[y0:y0 + n, x0:x0 + n]
+    rc = reg[..., :3]; ch = rc.max(-1) - rc.min(-1)
+    purple = (ch > 0.04) & (rc[..., 2] > np.maximum(rc[..., 1], rc[..., 0] * 0.85) + 0.015)
+    reg[purple, 3] = 0.0
+    print(f"EYE {key}: purple specks removed {int(purple.sum())}")
     known_e = reg[..., 3] > 0.5
     for it in range(n):
         if known_e.all(): break
