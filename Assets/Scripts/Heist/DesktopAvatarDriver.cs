@@ -39,10 +39,30 @@ public class DesktopAvatarDriver : MonoBehaviour
         Vector3 l = new Vector3(-restOffset.x, restOffset.y, restOffset.z + Mathf.Sin(phase) * k);
         Vector3 r = new Vector3(restOffset.x, restOffset.y, restOffset.z - Mathf.Sin(phase) * k);
         Vector3 lp = cam.position + yaw * l, rp = cam.position + yaw * r;
+        if (restUnderShoulders && rig.left.upper && rig.right.upper)
+        {
+            // руки висят под плечами (длинные руки V4 иначе торчат наискосок в стороны)
+            lp = Hang(rig.left, yaw, Mathf.Sin(phase) * k);
+            rp = Hang(rig.right, yaw, -Mathf.Sin(phase) * k);
+        }
         if (grabber && grabber.Held) rp = grabber.Held.transform.position;
         leftTarget.SetPositionAndRotation(lp, Relaxed(rig.left, lp, yaw));
         rightTarget.SetPositionAndRotation(rp, Relaxed(rig.right, rp, yaw));
         // GorillaFinalRig решит IK сам в своём LateUpdate (он выполняется позже)
+    }
+
+    [Tooltip("Кисти висят прямо под плечами на расстоянии длины руки (а не в точке restOffset от камеры)")]
+    public bool restUnderShoulders = true;
+    [Tooltip("Доля длины руки, на которой висит кисть (меньше 1 — локоть чуть согнут)")]
+    [Range(0.7f, 1f)] public float hangReach = 0.93f;
+    [Tooltip("Наклон висящей руки вперёд (градусы)")]
+    public float hangForward = 18f;
+
+    Vector3 Hang(GorillaFinalRig.Limb limb, Quaternion yaw, float swingZ)
+    {
+        float len = Vector3.Distance(limb.upper.position, limb.lower.position) + Vector3.Distance(limb.lower.position, limb.hand.position);
+        Vector3 dir = yaw * (Quaternion.Euler(-hangForward, 0f, 0f) * Vector3.down);
+        return limb.upper.position + dir * (len * hangReach + limb.palmOffset) + yaw * Vector3.forward * swingZ;
     }
 
     [Tooltip("Насколько кисть продолжает линию руки (1) или смотрит строго вперёд, как контроллер в VR (0)")]
