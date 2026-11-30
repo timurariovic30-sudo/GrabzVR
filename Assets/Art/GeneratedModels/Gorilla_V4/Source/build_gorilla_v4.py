@@ -166,11 +166,23 @@ eyecov = np.zeros((H0, W0), bool)
 def mark_eye(ix, iy, pos): eyecov[iy, ix] = True
 for k in ("eyeL", "eyeR"): raster_faces(OB[k], lambda P: True, mark_eye)
 mask[eyecov] = 0.0
+# бока торса под мышками (тело, не грудная пластина) Tripo закрасил серым — при поднятых руках это выглядело как
+# вывернутая внутренняя сторона плеча. Там всегда шерсть.
+sidefur = np.zeros((H0, W0), bool)
+def mark_side(ix, iy, pos):
+    m = (np.abs(pos[:, 0]) > 0.11) & (np.abs(pos[:, 0]) < 0.26) & (pos[:, 1] > 0.30) & (pos[:, 1] < 0.70)
+    sidefur[iy[m], ix[m]] = True
+raster_faces(OB["body"], lambda P: True, mark_side)
+sidefur &= ~eyecov
+side_was_skin = sidefur & (mask < 0.5)              # их яркость — как у средней шерсти, а не как у светлой кожи
+mask[sidefur] = 1.0
+print(f"MASK: torso-side texels forced to fur {int(sidefur.sum())}")
 lin = to_lin(px)
 Y = lin @ np.array([0.2126, 0.7152, 0.0722])
-fur = mask > 0.99
+fur = (mask > 0.99) & ~side_was_skin
 Ymean = float(Y[fur].mean()); furMean = lin[fur].mean(0)
 grey = 0.5 * np.clip(Y / Ymean, 0, 1.95)
+grey[side_was_skin] = 0.45
 # шерсть у самой кожи (2 текселя) чуть темнее: фильтрация смешивает основу и маску по отдельности, и светлая основа
 # шерсти рядом с серой кожей давала светлую кайму; тёмная полоса выглядит как естественная тень на краю шерсти
 #  (только внутри одного острова развёртки — швы между разными островами не трогаем)
