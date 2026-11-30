@@ -53,18 +53,18 @@
     ссылок, `Mouth_Voice`, `KeyTipTrigger`, настройка всех компонентов, пересборка маски, снимки.
 - [x] Компиляция (Roslyn из Unity, ручная проверка): Assembly-CSharp и Assembly-CSharp-Editor — 0 ошибок, 0 предупреждений.
 
+- [x] **Шаг 3 — замена применена** (`4dcecee`, 2026-11-30): VRGorillaPlayer, NetworkGorillaAvatar, ПК-гориллы
+  в MainHub и HeistLevel_Test — модель V4 (масштаб 1.115), хват рук VR-игрока подключён к пальцам, косметика пересажена;
+  маска грабителя пересобрана под лицо V4 (зазор с короной 1.8 см), образцы на витрине; материал `M_Gorilla_V4`.
+- [x] Исправлено (`3a57859`): светлые швы на краях островов текстуры (поля 8 текселей), масштаб снимков-превью.
+
 ## Сейчас
-- Ждём, пока Unity (открыт, сцена HeistLevel_Test) перекомпилирует скрипты и выполнит `GorillaV4RunOnce` → Swap.
-  Результат: `Logs/GorillaV4Swap.txt`. Если там `ERROR: ... несохранённые изменения` — сохранить сцену и запустить меню вручную.
-- **Блокер (21:10):** Unity перекомпилирует только при фокусе окна. Последняя его компиляция поймала промежуточную версию
-  `VRHandPoseController.cs` (ещё без `using System.Collections.Generic`) — в консоли Unity сейчас ошибка `List<>`.
-  Текущий файл исправен (ручная компиляция: 0 ошибок). Нужно просто **кликнуть в окно Unity** — он пересоберёт скрипты,
-  ошибка уйдёт, и `GorillaV4RunOnce` сам выполнит замену. Программно вывести Unity на передний план Windows не дала.
+- Unity пересобирает и снимает превью заново (`GorillaV4RunOnce` → `GorillaV4Swap.Shots`, отчёт `Logs/GorillaV4Swap.txt`).
+- Окно Unity можно активировать из консоли: `(New-Object -ComObject WScript.Shell).AppActivate(<PID Unity>)` —
+  после этого он перекомпилирует скрипты и выполнит одноразовый скрипт (SetForegroundWindow Windows не даёт).
 
 ## Осталось (по TASK_gorilla_v4_replace.md)
-1. [ ] Применить замену (`Tools/Heist/Player/Swap To Gorilla V4`): VRGorillaPlayer, NetworkGorillaAvatar, ПК-гориллы
-   в MainHub и HeistLevel_Test, маска (FaceMaskBuilder). Проверить `Logs/GorillaV4Swap.txt`, закоммитить префабы/сцены
-   и новые `.meta` (`Assets/Art/GeneratedModels/Gorilla_V4.meta`, метки скриптов).
+1. [x] Применить замену (см. шаг 3).
 2. [ ] Посмотреть снимки `HubPreview/GorillaV4_*.png` (спереди, сбоку, зеркало, лицо, взгляд, рот, моргание, кулак,
    указка, цвета, корона+маска, цепь); поправить посадку косметики/маски, если нужно.
 3. [ ] `Tools/Heist/Player/Gorilla V4 Play Check`: консоль без ошибок, ПК-режим и VR-руки (F1) в обеих сценах,
