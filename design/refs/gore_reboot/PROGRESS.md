@@ -15,12 +15,15 @@
 
 ## План и статус
 - [x] 0. Коммит хвостов V4 в `feature/gorilla-v4`, ветка `feature/gore-reboot`.
-- [ ] 1a. Архив старого в `_OldBackup/` (сцены, скрипты Bank/Heist/Hub/Network, билдеры, префабы лута/сети, арт карт, Gorilla_V4).
+- [x] 1a. Архив старого в `_OldBackup/` (сцены, скрипты Bank/Heist/Hub/Network, билдеры, префабы лута/сети, арт карт, Gorilla_V4).
   Оставлены: Locomotion, PlayerModeSwitcher, GorillaBodyFollower, GorillaStickTurn, ProximityCameraEnabler, TripoAssetPostprocessor,
-  Photon/PlayFab/XR/TMP/Samples, Audio, SampleScene (CLAUDE.md: не трогать).
-- [ ] 1b. Модели в `Assets/Art/Gore/Models`, риг OneArmGorilla (`tools/blender/gore_rig_one_arm.py`).
-- [ ] 2. Скрипты `Assets/Scripts/Gore/` + флаги рук в `Player.cs`.
-- [ ] 3. Editor-билдер `Tools/Gore/Build Gore Test Scene` → префабы, материалы, сцена, Build Settings.
+  Photon/PlayFab/XR/TMP/Samples, Audio, SampleScene (CLAUDE.md: не трогать). Коммит 6a48b80.
+- [x] 1b. Модели в `Assets/Art/Gore/Models`, риг OneArmGorilla (`tools/blender/gore_rig_one_arm.py` → `Gore_OneArmGorilla_Rigged.glb`).
+  Ждут .meta от Unity (импорт glTFast) — коммитятся вместе со сборкой.
+- [x] 2. Скрипты `Assets/Scripts/Gore/` (GorillaDismemberment, GoreGorillaRig, ProceduralLimbRagdoll, StretchingTendons,
+  GoreBloodSystem, GoreBloodParticles, GoreGrabber, GoreGrabbable, GoreTestTrigger, GoreDebugKeys) + флаги рук в `Player.cs`. Написаны, не скомпилированы.
+- [ ] 3. Editor-билдер `Tools/Gore/Build Gore Test (assets + player + scene)` (`Assets/Editor/Gore/*`) написан;
+  одноразовый раннер `GoreBuildRunOnce.cs` запустит его, когда Unity получит фокус (отчёт — `Logs/GoreBuild.txt`).
 - [ ] 4. Автотест в Play Mode + скриншоты `production/qa/evidence/gore/`.
 - [ ] 5. CLAUDE.md под новую структуру.
 

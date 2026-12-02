@@ -1,6 +1,7 @@
 // Source: https://github.com/Another-Axiom/GorillaLocomotion (MIT, see LICENSE.txt)
 // Local changes: Rigidbody.velocity -> Rigidbody.linearVelocity (Unity 6 API);
-//                Surface.bounceMultiplier support (trampolines): touchBounce scales the jump.
+//                Surface.bounceMultiplier support (trampolines): touchBounce scales the jump;
+//                leftHandEnabled / rightHandEnabled + SetHandEnabled (оторванная рука не отталкивается, см. GorillaDismemberment).
 namespace GorillaLocomotion
 {
     using UnityEngine;
@@ -54,8 +55,36 @@ namespace GorillaLocomotion
 
         public bool disableMovement = false;
 
+        [Tooltip("[local] Левая рука отталкивается от поверхностей. Выключается, когда руку оторвало (GorillaDismemberment).")]
+        public bool leftHandEnabled = true;
+        [Tooltip("[local] Правая рука отталкивается от поверхностей. Выключается, когда руку оторвало (GorillaDismemberment).")]
+        public bool rightHandEnabled = true;
+
         // [local] сила отскока поверхности, которой касаются руки (батуты), 1 = обычная
         private float touchBounce = 1f;
+
+        /// <summary>
+        /// [local] Включить или выключить участие руки в передвижении. Выключенная рука не делает сферических
+        /// проверок и не толкает тело — игрок прыгает на оставшейся. При любом переключении рука «переносится»
+        /// в текущую позицию контроллера, чтобы движок не посчитал это рывком.
+        /// </summary>
+        public void SetHandEnabled(bool isLeft, bool handEnabled)
+        {
+            if (isLeft)
+            {
+                leftHandEnabled = handEnabled;
+                lastLeftHandPosition = CurrentLeftHandPosition();
+                wasLeftHandTouching = false;
+                if (leftHandFollower) leftHandFollower.position = lastLeftHandPosition;
+            }
+            else
+            {
+                rightHandEnabled = handEnabled;
+                lastRightHandPosition = CurrentRightHandPosition();
+                wasRightHandTouching = false;
+                if (rightHandFollower) rightHandFollower.position = lastRightHandPosition;
+            }
+        }
 
         private void Awake()
         {
@@ -152,7 +181,7 @@ namespace GorillaLocomotion
 
             Vector3 distanceTraveled = CurrentLeftHandPosition() - lastLeftHandPosition + Vector3.down * 2f * 9.8f * Time.deltaTime * Time.deltaTime;
 
-            if (IterativeCollisionSphereCast(lastLeftHandPosition, minimumRaycastDistance, distanceTraveled, defaultPrecision, out finalPosition, true))
+            if (leftHandEnabled && IterativeCollisionSphereCast(lastLeftHandPosition, minimumRaycastDistance, distanceTraveled, defaultPrecision, out finalPosition, true))
             {
                 //this lets you stick to the position you touch, as long as you keep touching the surface this will be the zero point for that hand
                 if (wasLeftHandTouching)
@@ -172,7 +201,7 @@ namespace GorillaLocomotion
 
             distanceTraveled = CurrentRightHandPosition() - lastRightHandPosition + Vector3.down * 2f * 9.8f * Time.deltaTime * Time.deltaTime;
 
-            if (IterativeCollisionSphereCast(lastRightHandPosition, minimumRaycastDistance, distanceTraveled, defaultPrecision, out finalPosition, true))
+            if (rightHandEnabled && IterativeCollisionSphereCast(lastRightHandPosition, minimumRaycastDistance, distanceTraveled, defaultPrecision, out finalPosition, true))
             {
                 if (wasRightHandTouching)
                 {
@@ -223,7 +252,7 @@ namespace GorillaLocomotion
 
             distanceTraveled = CurrentLeftHandPosition() - lastLeftHandPosition;
 
-            if (IterativeCollisionSphereCast(lastLeftHandPosition, minimumRaycastDistance, distanceTraveled, defaultPrecision, out finalPosition, !((leftHandColliding || wasLeftHandTouching) && (rightHandColliding || wasRightHandTouching))))
+            if (leftHandEnabled && IterativeCollisionSphereCast(lastLeftHandPosition, minimumRaycastDistance, distanceTraveled, defaultPrecision, out finalPosition, !((leftHandColliding || wasLeftHandTouching) && (rightHandColliding || wasRightHandTouching))))
             {
                 lastLeftHandPosition = finalPosition;
                 leftHandColliding = true;
@@ -237,7 +266,7 @@ namespace GorillaLocomotion
 
             distanceTraveled = CurrentRightHandPosition() - lastRightHandPosition;
 
-            if (IterativeCollisionSphereCast(lastRightHandPosition, minimumRaycastDistance, distanceTraveled, defaultPrecision, out finalPosition, !((leftHandColliding || wasLeftHandTouching) && (rightHandColliding || wasRightHandTouching))))
+            if (rightHandEnabled && IterativeCollisionSphereCast(lastRightHandPosition, minimumRaycastDistance, distanceTraveled, defaultPrecision, out finalPosition, !((leftHandColliding || wasLeftHandTouching) && (rightHandColliding || wasRightHandTouching))))
             {
                 lastRightHandPosition = finalPosition;
                 rightHandColliding = true;
