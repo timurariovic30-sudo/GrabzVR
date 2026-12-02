@@ -78191,6 +78191,7 @@ MonoBehaviour:
   rightTarget: {fileID: 920188295}
   restOffset: {x: 0.32, y: -0.78, z: 0.28}
   swing: 0.12
+  wristRelax: 0.8
 --- !u!114 &1032146319
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -78270,6 +78271,7 @@ MonoBehaviour:
   forearmTwist: 0.6
   mirrorRightFromLeft: 1
   neutralFromBind: 1
+  hingeElbow: 1
   neckBone: {fileID: 1072071451}
   neckShare: 0.35
   smoothBodyYaw: 1
@@ -78437,7 +78439,7 @@ MonoBehaviour:
   mouthRenderers: []
   jaw: {fileID: 1960037744}
   jawAxis: {x: -1, y: -0.000000048817643, z: -0.00000021095757}
-  jawOpenAngle: 16
+  jawOpenAngle: 11
   width: 0.11
   closedHeight: 0.006
   openHeight: 0.085
@@ -78452,6 +78454,10 @@ MonoBehaviour:
   openCurve: 0.5
   peakMix: 0.5
   stretch: 0.18
+  adaptiveNoiseGate: 1
+  noiseMultiplier: 2.5
+  noiseRise: 0.12
+  noiseFall: 4
   simulateTalking: 0
 --- !u!114 &1032146325
 MonoBehaviour:
