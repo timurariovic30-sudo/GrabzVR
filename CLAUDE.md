@@ -1,93 +1,75 @@
 # GrabzVR — правила проекта
 
-Кооперативная VR-игра про ограбление в стиле Gorilla Tag: передвижение руками, лут, лазеры, эвакуация.
-**Unity 6000.6.10f1 + URP 17.6**, OpenXR (Quest через Link и Android), XR Interaction Toolkit 3.7.
-Сеть: **Photon Fusion 2.1 (Shared Mode)** + **Photon Voice 2** + **PlayFab** (Title ID `1FEC73`).
-Разработка идёт вдвоём с двух ПК через git, ветка `main`. Комментарии в коде и тексты в игре на русском.
+VR-игра в стиле Gorilla Tag (Meta Quest): передвижение на руках (GorillaLocomotion) и модульная расчленёнка гориллы.
+**Ребут 2026-12-02:** старая игра про ограбление (Главный хаб, банк SUNSET TRUST, лазеры, лут, сетевой кооп, GRABZ OS,
+модели Gorilla_Final / Gorilla_V4) перенесена в `_OldBackup/` — см. `_OldBackup/README.md`; прежние правила проекта —
+`_OldBackup/CLAUDE_old_game.md`. Папка лежит рядом с `Assets`: Unity её не видит и не компилирует.
+**Unity 6000.6.10f1 + URP 17.6**, OpenXR (Quest через Link и Android), XR Interaction Toolkit 3.7 (используется XR Device Simulator).
+Плагины сети установлены, но сетевых скриптов игры сейчас нет: **Photon Fusion 2.1**, **Photon Voice 2**, **PlayFab** (Title ID `1FEC73`).
+Разработка идёт вдвоём с двух ПК через git. Комментарии в коде и тексты в игре на русском.
 
 ## Сцены и Build Settings
 | Индекс | Сцена | Назначение |
 |---|---|---|
-| 0 | `Assets/Scenes/MainHub.unity` | Главный хаб: зеркало, выбор цвета шерсти (`SkinButton`), стол режимов, фургон-портал (`VanPortal`), ретро-компьютер GRABZ OS (`GrabzComputer`), баскетбол |
-| 1 | `Assets/Scenes/HeistLevel_Test.unity` | Банк SUNSET TRUST (Майами): закатная улица с фургоном грабителей, операционный зал с кассами, служебное крыло (комната отдыха, серверная, кабинет директора), подвал с главным хранилищем, галерея, офисы, гараж с броневиком (зона сдачи лута) |
+| 0 | `Assets/Scenes/GoreTestScene.unity` | Тестовая сцена расчленёнки: пол 34×34 м, паркур (стена, ступени 0.5…2.5 м, башня 5.5 м, разрыв между платформами, стена с уступами, столбы, пандус), красный и синий кубы-триггеры, табличка с клавишами, зеркало, `VRGorillaPlayer`, XR Device Simulator |
 | — | `Assets/Scenes/SampleScene.unity` | **Не трогать.** В Build Settings выключена |
 
-`GameSession.HubScene` / `GameSession.HeistScene` задают имена сцен. Сцены в Build Settings ищутся по имени (`FusionNetworkManager.LoadSceneSynced`).
+## Сборка тестовой сцены: Tools/Gore
+- `Tools/Gore/Build Gore Test (assets + player + scene)` (`GoreSceneBuilder`, `Assets/Editor/Gore/`) — **идемпотентный**: текстуры (из .glb и сгенерированные), материалы, меши, префабы частей и крови обновляются на месте (GUID сохраняются); в `VRGorillaPlayer.prefab` пересоздаёт только `GoreAvatar` и `GoreFX`; **сцену создаёт, только если её нет** — ручные правки в ней не затираются.
+- `Tools/Gore/Rebuild GoreTestScene (overwrite)` — пересоздаёт сцену целиком (ручные правки пропадут; спрашивает).
+- Билдер ничего не делает, если в редакторе есть несохранённая сцена; работает в новой пустой сцене и в конце открывает GoreTestScene. Отчёт — `Logs/GoreBuild.txt`.
+- Значения, которые билдер задаёт явно (масштабы частей, размер аватара, сила выброса крови `armBurstCount`/`bodyBurstCount`, размеры капель), при повторном запуске перезаписываются — их меняют в билдере, остальное — в инспекторе.
+- `Tools/Gore/Play Check (screenshots)` (`GorePlayCheck`) — автотест в Play Mode без шлема: K → нити и кровь → вторая рука (культя) → R → правая (без зеркала) → M → R → хват части. Отчёт `Logs/GorePlayCheck.txt` (состояние, трасса высот игрока, ошибки консоли, `RESULT`), снимки `production/qa/evidence/gore/*.png`.
+- Запуск «снаружи» при открытом редакторе (batchmode занят): пустые файлы `Logs/GoreBuild.request` / `Logs/GorePlayCheck.request` (`GoreAutomation`, проверяет раз в 1.5 с, только вне Play Mode). Unity перекомпилирует скрипты, только когда окно редактора в фокусе.
 
-## ⚠️ Сцены собраны кодом: не перезапускать билдеры
-Сцены и префабы когда-то построены редакторскими скриптами из `Assets/Editor/`. **Повторный запуск полностью пересоздаёт сцену или префаб и затирает все ручные правки и сетевую настройку.** Без прямой необходимости и без согласия команды НЕ запускать:
-- `Tools/Heist/Build Main Hub` (`MainHubBuilder`) — пересоздаёт MainHub;
-- `Tools/Heist/Build Heist Map (Full)` (`HeistMapBuilder`, `HeistLootFactory`) — пересоздаёт HeistLevel_Test и префабы лута (сетевые компоненты пропадут);
-- `Tools/Heist/Network/Setup All` (`NetworkSetupBuilder`) — пересоздаёт `NetworkRunner.prefab` и `NetworkGorillaAvatar.prefab`;
-- `Tools/Heist/Player/...`, `Tools/Heist/Setup VR Player`, `Tools/Heist/Fix VR Text + Desktop Mirror Avatar` — пересобирают игрока и аватар.
+## Модели (Tripo, `Assets/Art/Gore/Models`)
+| Файл | Что это | Риг |
+|---|---|---|
+| `Gore_FullGorilla.glb` | целая горилла, Т-поза, 6.7k треуг. | 78 костей Tripo (`L_Upperarm`, `Head`, `NeckTwist01`, `Spine02`, `Pelvis`…) |
+| `Gore_OneArmGorilla.glb` | горилла без правой руки, мясной срез на правом плече, 19k | нет (исходник) |
+| `Gore_OneArmGorilla_Rigged.glb` | та же модель со скелетом целой гориллы | веса перенесены `tools/blender/gore_rig_one_arm.py` |
+| `Gore_SeveredArm.glb` | оторванная **левая** рука (для правой отражается), 19.7k | нет |
+| `Gore_SeveredHead.glb` | голова с длинным позвоночником, 19.8k | нет |
+| `Gore_LowerTorso.glb` | нижняя часть торса (срез сверху), 19.6k | нет |
+| `Gore_Extra_BloodyGorilla.glb` | окровавленная горилла с рёбрами — в задаче не упомянута, не используется | есть |
 
-Новые изменения вносить **точечно**: правкой сцены в редакторе или отдельным идемпотентным editor-скриптом, который только добавляет нужное. Пример такого скрипта: `Tools/Heist/Network/Setup Co-op Sync` (`CoopSyncSetup`), его можно запускать повторно.
+- Импорт — glTFast (`.glb` прямо в Assets), текстуры 512 px вынимаются в `Assets/Art/Gore/Textures`. `TripoAssetPostprocessor` эту папку не трогает (он только для `Art/GeneratedModels`).
+- Оси в Unity (glTFast отражает X): у горилл лицо **+Z**, левая рука **−X**; у оторванной руки плечо на +X; у головы макушка +Y, лицо +X; у торса срез вверх.
+- Новая однорукая модель → снова прогнать Blender-скрипт (портативный Blender 5.x: `C:\Users\goykh\Tools\Blender\…`), затем `Tools/Gore/Build Gore Test`.
+- Полигонаж частей ~20k треугольников — для Quest тяжеловато: при перегенерации в Tripo — «Умная сетка», 5–8k.
 
-## Игроки
-**`VRGorillaPlayer`** (`Assets/Prefabs/Player/VRGorillaPlayer.prefab`, стоит в обеих сценах):
-- `Player` (`Assets/Scripts/Locomotion`, GorillaLocomotion, MIT): передвижение руками, коллайдеры рук и тела;
-- `Left Controller` / `Right Controller` (трекинг рук); на руках `VRGrabber` (хват лута курком или грипом) и `GorillaHandFeedback` (вибро, звук, разбивание стекла рукой). На игроке также `GorillaStickTurn` (поворот стиком) и `GorillaHeavySlowdown` (−40% скорости с тяжёлым лутом);
-- `GorillaAvatar` — модель **Gorilla_Final** (Tripo, `Assets/Art/GeneratedModels/Gorilla_Final`) с `GorillaFinalRig`; позы пальцев (кулак, указка) задаёт `VRHandPoseController`; ещё `PlayerSkinController` (цвет шерсти) и `PlayerCosmetics`;
-- косметика по слотам (`GameSession.SlotOf`): **Headwear** (корона, шапки), **FaceMask** (маска грабителя), **Neck** (цепь). `GameSession.Cosmetic` — id через запятую, по одному на слот, предметы разных слотов носятся вместе; по сети — битовая маска `NetworkGorillaAvatar.Cosmetic`. Новый предмет: объект с именем id в `PlayerCosmetics.items` + строка в `SlotOf` и `NetworkGorillaAvatar.CosmeticIds`;
-- лицевая маска `RobberMask` — меш по форме лица Gorilla_Final (`Tools/Heist/Player/Face Mask`, `FaceMaskBuilder`, идемпотентный: меняет только содержимое `RobberMask` у VR-, ПК- и сетевой гориллы и образец на витрине);
-- локальная голова вынесена на слой `LocalHead` и убрана из culling mask своей камеры: в шлеме её не видно, в зеркале видно.
+## Игрок `VRGorillaPlayer` (`Assets/Prefabs/Player/VRGorillaPlayer.prefab`)
+- XR Origin → `Camera Offset` → `Main Camera` (голова GorillaLocomotion, SphereCollider), `Left/Right Controller` (TrackedPoseDriver);
+- `Player` (`Assets/Scripts/Locomotion`, GorillaLocomotion, MIT) — передвижение руками; локальная доработка: `leftHandEnabled` / `rightHandEnabled` + `SetHandEnabled` (оторванная рука не отталкивается);
+- `BodyCollider` (капсула + `GorillaBodyFollower`), `GorillaStickTurn` (режим и скорость — поля компонента);
+- `LeftHandFollower` / `RightHandFollower` — сферы-руки (триггеры, без рендера) + `GoreGrabber` (хват частей курком или грипом);
+- `GoreAvatar`: `FullGorilla` и `OneArmGorilla` (модель + `GoreGorillaRig`); голова каждой модели — отдельный меш на слое `LocalHead`;
+- `GorillaDismemberment` (корень) и `GoreFX` (`GoreBloodSystem`).
+- `PlayerModeSwitcher` (`Assets/Scripts/Player`): шлем активен → VR; без шлема и без десктопного игрока → сразу XR Device Simulator (VR-руки с клавиатуры); в симуляторе поворот стиком выключен. Десктопного игрока (`DesktopTestPlayer`) после ребута нет — он в архиве.
 
-**`DesktopTestPlayer`** — тестовый игрок без шлема: `CharacterController`, WASD + мышь, Shift для бега, Space для прыжка. На камере `VRGrabber` в режиме Mouse (ЛКМ — взять, нажать кнопку или разбить стекло; ПКМ — бросить). Аватар двигает `DesktopAvatarDriver`.
-**`PlayerModeSwitcher`** выбирает игрока: если шлем активен, включается VR, иначе Desktop. F1 переключает на VR-руки с клавиатуры (XR Device Simulator).
+## Расчленёнка (`Assets/Scripts/Gore`)
+- `GorillaDismemberment.SeverArm(bool isLeft)`: FullGorilla прячется, включается OneArmGorilla (срез модели справа; для **левой** руки та же модель со **Scale X = −1**), рука выключается в GorillaLocomotion (`SetHandEnabled`) и в хвате, в позе плеча появляется физическая рука. Вторая рука: оставшаяся рука однорукой «схлопывается» в плечо, на месте — культя (`M_Gore_Stump`), игрок без рук.
+- `DismemberFullBody()`: модель скрывается, разлетаются голова с позвоночником, нижний торс и оставшиеся руки; `RestorePlayer()` возвращает целое тело (части остаются лежать, не больше `maxParts`, старые удаляются).
+- `GoreGorillaRig` — IK головы и рук **в осях корня модели** (позиции через `InverseTransformPoint`, повороты — произведение `localRotation`), поэтому верен при отрицательном масштабе. Глаза модели на 4 см позади камеры, торс догоняет взгляд по Y.
+- `ProceduralLimbRagdoll` — без запечённого скелета: ось меша методом главных компонент, 3 сегмента руки (суставы на 45% и 80% длины) / 4 сегмента головы с позвоночником, Rigidbody + 1–3 SphereCollider + CharacterJoint с пределами, меш на SkinnedMeshRenderer с плавными весами (скиннинг считает движок); раскладка кэшируется на меш и считается заранее (`Prewarm`). Меш части должен быть Read/Write.
+- Нижний торс — Rigidbody 9 кг + Convex MeshCollider. Части лежат на слое `GoreParts`, их можно брать рукой (`GoreGrabbable`) и кидать.
+- `StretchingTendons` — 5–7 тёмно-красных нитей (LineRenderer, непрозрачный материал) с провисанием; рвутся при расстоянии > 0.7 м или через 0.5 с, половинки втягиваются с хлёстом.
+- `GoreBloodSystem` — выброс непрозрачных Mesh-капель (Particles/Simple Lit, GPU instancing, коллизия только со слоем Default), пул из 60 пятен-квадов с Alpha Clipping (капли рядом с пятном растят его в лужу), капель из раны 6–8 с; на однорукой — подмена материала на кровавый (`M_Gore_OneArmGorilla_Bloody` → через 1.8 с `…_BloodyHeavy`: подтёки стекли ниже). Брызги и подтёки запекаются в текстуру билдером по 3D-позициям (рана, грудь), мясо среза не закрашивается.
+- Тестовые кубы `GoreTestTrigger`: красный — отрыв руки, которой коснулись (телом/головой — ближайшей), синий — полный разрыв. Клавиши (`GoreDebugKeys`): **K** — левая рука, **L** — правая, **M** — разрыв, **R** — восстановить. Те же клавиши что-то делают и в XR Device Simulator (K/L — стик «свободной» руки, M — Menu, R — режим мыши).
 
 ## Слои и теги
 - `Player` (8) — тело и руки игрока;
-- `LocalHead` (9) — своя голова и косметика на ней: своей камере не видны, зеркалу и другим игрокам видны;
-- `Ignore Raycast` (2) — триггеры, кнопки, осколки и лут в руке (чтобы руки GorillaLocomotion не цеплялись);
-- тег `Loot` — на корне каждого предмета лута, тег `Player` — на игроке (по нему срабатывают лазеры).
+- `LocalHead` (9) — своя голова: своей камере не видна, зеркалу видна;
+- `GoreParts` (13) — оторванные части: не сталкиваются с телом игрока (`Physics.IgnoreLayerCollision` в `GorillaDismemberment.Awake`), GorillaLocomotion от них не отталкивается (у него только `Default`), капли крови о них не бьются;
+- `BusPortal` / `BusInterior` / `BusExterior` (10–12) остались от архивного автобуса: Render Objects `Bus 1–4` в `Mobile_Renderer` / `PC_Renderer` сейчас ничего не рисуют, их можно убрать отдельной задачей.
 
 ## Текст в игре — только 3D World Space
-Любой игровой текст (табло, подсказки, ники, GRABZ OS, таблички) делать **только 3D-объектами в мире**: `TextMeshPro` (не `TextMeshProUGUI`) или World Space-объекты. **Никаких экранных Canvas (Screen Space Overlay/Camera)** и никакого UI, приклеенного к голове игрока: в шлеме экранный UI двоится и уезжает за край. Исключение — отладочный `OnGUI` у `DesktopTestPlayer`, он отключается при активном шлеме.
-
-## Визуал MainHub (стиль Gorilla Tag / PS1)
-- **Апгрейд поверх сцены:** `Tools/Heist/Hub/Visual Overhaul` (`HubVisualOverhaul`). Идемпотентный: пересоздаёт только корень сцены `HubDecor` и перетекстурирует архитектуру. Сетевые объекты, GRABZ OS, SkinButton, VanPortal, зеркало и баскетбол не трогает.
-- **Текстуры генерируются кодом** (`HubRetroTextures`) в `Assets/Art/Textures/Hub`: кирпич, бетон, доски, ржавый рифлёный металл, ковры. 256 px (ковры 128), Bilinear, BaseMap + лёгкая NormalMap.
-- **Материалы Хаба** — отдельные `Assets/Art/Materials/Hub/M_Hub_*`: Smoothness 0, без бликов и отражений. Общие `Assets/Art/Materials/Map/M_*.mat` использует и карта ограбления, поэтому **ради Хаба их не менять**.
-- **Тайлинг:** у примитивов архитектуры UV пересчитаны в метры (меши `Assets/Art/Meshes/HubUV/HubBox_*` / `HubCyl_*`), текстура тайлится, а не растягивается. Новые кубы и цилиндры создавай через тот же скрипт.
-- **Tripo-пропсы:** `.glb` из Tripo Studio кладём в `Assets/Art/GeneratedModels/Hub_*.glb`. `TripoAssetPostprocessor` сам делает префаб, текстуру 128 px и матовый материал. Промпт-суффикс: `stylized low poly PS1 retro game asset, chunky shapes, hand-painted matte texture`, режим «Умная сетка», треугольники, 3500 полигонов.
-- **Свет под Quest:** в Mobile URP не больше 4 дополнительных источников на объект, тени у новых ламп выключены. Новые источники добавлять экономно, видимые абажуры — просто меши.
-- **Чёрный автобус вместо джипа:** `Tools/Heist/Hub/Black Bus` (`BlackBusBuilder`), идемпотентный: пересоздаёт корень сцены `BlackBus` и точечно правит `VanPortal`, `Van_Countdown`, коллайдеры `Wall_N`, разметку `VanDecor`. Салон в 1.7 раза длиннее кузова (Stencil-портал):
-  - слои `BusPortal` (маски, Stencil = 1), `BusInterior` (салон, рисуется только при Stencil == 1), `BusExterior` (кузов, колёса и **`Wall_N`**, рисуются только при Stencil != 1). Эти три слоя исключены из Opaque/Transparent Layer Mask обоих рендереров, их рисуют Render Objects `Bus 1/2/3` в `Mobile_Renderer` и `PC_Renderer`;
-  - салон физически уходит на ~4.5 м за северную стену хаба. **Не ставить объекты в коридор x 2.8…5.6, z 7.3…18.2, y 0…2.6** — они будут видны внутри салона. Коллайдеры стены — в `Wall_N_Colliders` с проёмом под коридор;
-  - маска «изнутри» включается для каждой камеры отдельно (`BusPortal`, `beginCameraRendering`). Гориллы в салоне на время переходят на слой `BusInterior` (`BusPortal.LateUpdate`), чтобы не «стоять» в тоннеле перед капотом; прозрачное в салоне рисует `Bus 4 Interior Transparent`;
-  - кузов — модель Tripo `Assets/Art/GeneratedModels/Bus_Modern.glb` (масштаб до 5.6 м, стёкла отделяются по текстуре, проём в корме вырезается кодом), салон шириной 3 м — шире кузова, поэтому коллайдеры стенок салона чуть выступают за борта;
-  - за северной стеной — тоннель `BusTunnel` (`HubTunnelBuilder`, собирается вместе с автобусом): въезд 6 × 4.2 м, `Wall_N` скрыт и заменён тремя кусками, туман — полупрозрачные слои за концом салона;
-  - выезд: `VanPortal` → `BusDeparture` (рольставня закрывается, фары, дрожь, разгон в тоннель, затемнение, загрузка уровня). Двигается только `Exterior`, салон и коллайдеры стоят на месте.
-- **Стол планирования:** две кнопки — зелёная «КЛАССИЧЕСКОЕ ОГРАБЛЕНИЕ БАНКА» и красная «ОГРАБЛЕНИЕ ХАРДКОР»; табло над автобусом красит текст и полосы в цвет режима (`HubController.modeBoardBars`). Правка сцены — `Tools/Heist/Hub/Planning Table + Showcase` (`HubTableAndShowcaseFix`).
-- **Post-Processing:** глобальный Volume `HubPostFX` с профилем `Assets/Settings/HubPostFXProfile.asset` (Bloom в четверть разрешения + лёгкая цветокоррекция). Включён только на камерах игроков в MainHub.
-
-## Карта Банка (HeistLevel_Test) — SUNSET TRUST BANK, Майами
-- **Апгрейд поверх сцены:** `Tools/Heist/Bank/Visual Overhaul` (`BankVisualOverhaul`, partial: `BankExterior`, `BankInteriorProps`, `BankServiceWing`, `BankFurniture`, `BankDoors`). Идемпотентный: пересоздаёт корень сцены `BankDecor`, перетекстурирует архитектуру `HeistMap/Z*/Static`, прячет (не удаляет) заменённые объекты; старое содержимое хранилища переносится в подвал один раз (метка `Z5_Vault/MovedToBasement`). `HeistMapBuilder` не вызывает. В конце сам проверяет надписи (не сжаты ли) и кнопки (есть действие, луч мыши доходит) — см. `texts:` / `buttons:` в логе. Превью: `Tools/Heist/Bank/Capture Preview` → `HubPreview/Bank_*.png`.
-- **Детальный проход:** `Tools/Heist/Bank/Detail Pass (props, light, parkour)` (`BankDetailPass`). Идемпотентный: пересоздаёт только корень сцены `BankDetail` и прячет старую люстру холла; `BankVisualOverhaul` не вызывает. Машины Майами, скамейки, неон, стойки с канатами, табло курсов, картины, люстры-«лианы» (паркур над холлом, z = 12), кабель-лоток над лестницей, трубы-турник и клетка с золотом в подвале, ячейки и стеллажи с деньгами за лазерами. Мелкие примитивы склеены по материалам в меши `GeneratedModels/Bank/Detail/Meshes` (статический батчинг в проекте выключен), колайдеры — отдельные BoxCollider на Default, новых источников света 4 (без теней), остальное — аддитивные пятна `M_BankDetail_Pool*`. Tripo: `Bank_MiamiCar` (3 цвета перекраской текстуры), `Bank_Chandelier`, `Bank_GoldPallet`. В зоне лазеров (z 32.3…36.8) колайдеров нет — скрипт проверяет. Превью: `Tools/Heist/Bank/Detail Pass Preview` → `HubPreview/Detail_*.png`.
-- **Стены билдера называются кусками** `Wall_N_0`, `Wall_N_1`… — прятать по префиксу, а не по точному имени (иначе старая стена остаётся и закрывает новые проёмы).
-- **Папки Банка:** скрипты `Assets/Scripts/Bank/` (editor — `Assets/Scripts/Bank/Editor/`), материалы, текстуры, небо и Post-FX `Assets/Art/Materials/Bank/` (`M_Bank_*`), Tripo-модели, UV-меши и префабы лута `Assets/Art/GeneratedModels/Bank/`. Общие `M_*.mat` не менять.
-- **Улица Майами:** закатное небо — панорама `T_Bank_SunsetSky` (Skybox/Panoramic, не Procedural: тот красит закат в жёлто-зелёный), тёплое низкое солнце с юго-запада, розовый туман. Пастельные отели Ар-деко с неоном (OCEAN HOTEL, FLAMINGO…), пальмы в кадках (`Bank_PalmPlanter`), фасад банка с колоннами и неоновой вывеской **SUNSET TRUST BANK** + логотип (солнце с пальмой из примитивов, `Logo()`). Фонари без источников света.
-- **Старт:** игроки появляются в салоне чёрного автобуса `GetawayVan_Arrival` у ступенек — модель `GRABZ_BlackBus.glb` (`BankBus.cs`: у модели только оболочка, поэтому в копии меша `GRABZ_BlackBus_BodyOpen.asset` вырезан задний проём, салон и коллайдеры построены отдельно). `NetworkHeistStartTrigger` (Master Client Object): кто-то вышел → RPC хосту; хост ставит `[Networked] IsHeistStarted`, когда вышли все или через 10 с, и запускает таймер (`HeistGameManager.StartHeist()`); у всех рольставня опускается, автобус уезжает. Тестового Убежища (`Z1_Hub_Bunker`) нет.
-- **Операционный зал:** мрамор с золотыми полосами, белые колонны с золотом, бирюзовый цоколь, панорамные «закатные» окна (Unlit) с аддитивными лучами и 2 тёплыми спотами. Кассовые стойки `TellerDesk` (из примитивов: стекло, лотки, кассовый аппарат и монитор со стороны кассира, логотип на фасаде), рабочая зона за ними и **`CashierSpawnPoint_1..4`** (`BankDecor/CashierSpawnPoints`) — пустые точки под будущих NPC-кассирш (лицом к клиентам).
-- **Служебное крыло** (x −14…10, z 24…40, потолок 3.4): северная стена Холла пересобрана (`HallWall_N`) с двумя сетевыми служебными дверями `ServiceDoor_A/B_Net` (`NetworkVaultDoor`; А открывается кнопкой, Б — взлом 4 с). Коридор с дверями комнат `RoomDoor_*_Net` (сетевые, кнопки с обеих сторон; кабинет директора — взлом 3 с) → комната отдыха (диван, кухня, шкафчики, кулер, ключ-карта $100 и деньги), серверная (стойки, люк вентиляции в подвал), кабинет директора (стол, сейф за картиной с деньгами, пульт видеонаблюдения, щиток лазеров `LaserControl_Net` — `NetworkLaserControl`, выключает лазеры у всех на 20 с).
-- **Подвал** (пол −3, потолок −0.2): из коридора — широкая лестница (15 ступеней) с пандусом и перилами для вытаскивания сейфа; предбанник с выходом в гараж (проём в восточной стене x = 10); круглая сетевая бронедверь `VaultDoor_Net` (взлом 5 с снаружи, кнопка внутри); лазеры, ячейки, решётка. Главный лут здесь: сейф $2500, золотая статуя $1500, слитки, бриллиант (витрина перенесена из галереи). Вентшахта из серверной приводит прямо за лазеры.
-- **Лут:** `Loot_GoldenStatue`, `Loot_KeyCard`, `Loot_CashStack` (префабы в `GeneratedModels/Bank`) — сетевые компоненты как у остального лута. Эвакуация — броневик в гараже, зона сдачи у задних дверей.
-- **Мебель банка — из примитивов** (`BankFurniture`: кассы, справочная стойка, кресла, кассовые аппараты, мониторы, скамьи, банкоматы, диван, кухня, шкафчики, кулер, столы, пульт охраны, серверные стойки, решётка) — Tripo для мебели не использовать. **Tripo** (`Bank_*.glb`) только там, где сложно собрать руками: VaultDoor, GoldenStatue, GetawayTruck, PalmPlanter, StreetLamp, FireHydrant, TrashCan, NewsBox. Камеры видеонаблюдения и растения — исходные из билдера.
-- **Свет:** новых источников 11 — 3 у фургона (гаснут, когда он уезжает), 2 луча заката в зале, 5 ламп служебного крыла, прожектор статуи. Volume `BankPostFX` (Bloom в четверть разрешения, тёплая сочная цветокоррекция) на камерах игроков в этой сцене. Конусы обзора камер (`M_ConeView`) видны сквозь стены — так задумано билдером.
-
-## Сеть (Fusion 2 Shared)
-- `FusionNetworkManager` (в обеих сценах, DontDestroyOnLoad): автовход в комнату `GRABZ_TEST` или по коду из GRABZ OS → ROOM. Режимы микрофона: ALL CHAT / PUSH TO TALK / PUSH TO MUTE. Смена сцены общая для всей комнаты.
-- `NetworkGorillaAvatar` (`Assets/Prefabs/Network`): голова, руки, пальцы, цвет, косметика, ник, голос из рта (3D).
-- **Кооп ограбления (HeistLevel_Test):**
-  - `HeistNetworkState` — объект сцены, NetworkObject с флагом **Master Client Object** (власть всегда у хоста комнаты). В `[Networked]`-свойствах раунд, таймер, общий котёл, режим, тревога, маска разбитых стёкол и событие на табло. Остальные игроки шлют хосту RPC.
-  - `HeistGameManager` / `AlarmSystem` / `BreakableGlass` / `LootRegistry` автоматически работают через `HeistNetworkState`, если он заспавнен. Без сети всё работает локально.
-  - Лут: на каждом префабе `NetworkObject` (Allow State Authority Override), `NetworkTransform` и `NetworkLootItem`. При хвате вызывается `RequestStateAuthority()`, и физику считает взявший игрок. Предмет в чужих руках взять нельзя. Сданный или разбитый лут **прячется, а не уничтожается**, сброс возвращает его на место.
-  - Новые сетевые объекты сцены после правки нужно запечь (`Tools/Fusion/Scene/Bake Scene Objects`; при сохранении сцены Fusion делает это сам), а префабы попадают в таблицу через `Tools/Fusion/Rebuild Prefab Table`.
-- PlayFab (`PlayFabAuthManager`, MainHub): тихий вход по ID устройства, цвет шерсти хранится в UserData `FurColor`.
+Любой игровой текст (табло, подсказки, ники, таблички) делать **только 3D-объектами в мире**: `TextMeshPro` (не `TextMeshProUGUI`) или World Space-объекты. **Никаких экранных Canvas (Screen Space Overlay/Camera)** и никакого UI, приклеенного к голове игрока: в шлеме экранный UI двоится и уезжает за край. Исключения — отладочный `OnGUI` у `PlayerModeSwitcher` и UI самого XR Device Simulator: оба только без шлема.
 
 ## Проверка перед коммитом
-- Компиляция без ошибок и предупреждений (лог `Logs/Editor.log` или batchmode).
-- Пока шлема нет, проверяем через `DesktopTestPlayer`. Сетевой кооп проверяем двумя клиентами (билд + редактор).
+- Компиляция без ошибок и предупреждений (лог `Logs/Editor.log`).
+- `Tools/Gore/Play Check (screenshots)` → `RESULT: OK`, снимки в `production/qa/evidence/gore/` просмотрены.
+- Пока шлема нет, проверяем через XR Device Simulator (без шлема он включается сам).
 - Не коммитить секреты. App ID Photon и Title ID PlayFab уже лежат в ассетах настроек.
 
 ---

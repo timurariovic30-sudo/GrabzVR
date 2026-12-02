@@ -38,7 +38,13 @@ public class GoreGorillaRig : MonoBehaviour
         [System.NonSerialized] public Vector3 palmHand;
         [System.NonSerialized] public float lenUpper, lenLower, side;
         [System.NonSerialized] public bool valid, collapsed;
+        /// <summary>Руку тянут (за неё схватились): ладонь идёт к tugPoint, а не к цели.</summary>
+        [System.NonSerialized] public bool tug;
+        [System.NonSerialized] public Vector3 tugPoint;
+        [System.NonSerialized] public Transform[] fingers;
     }
+
+    static readonly string[] FingerNames = { "Thumb1", "Index1", "Mid1", "Ring1", "Pinky1" };
 
     [Tooltip("Камера игрока")]
     public Transform head;
@@ -137,6 +143,10 @@ public class GoreGorillaRig : MonoBehaviour
     {
         l.valid = l.upper && l.lower && l.hand;
         if (!l.valid) return;
+        // кости пальцев: L_Thumb1 … L_Pinky1 (у Tripo — прямые дети кисти)
+        l.fingers = new Transform[FingerNames.Length];
+        string prefix = l.hand.name.StartsWith("R_") ? "R_" : "L_";
+        for (int i = 0; i < FingerNames.Length; i++) l.fingers[i] = FindChild(l.hand, prefix + FingerNames[i]);
         l.upperBindLocalPos = l.upper.localPosition;
         l.upperBindLocal = l.upper.localRotation;
         l.lowerBindLocal = l.lower.localRotation;
@@ -159,10 +169,37 @@ public class GoreGorillaRig : MonoBehaviour
         l.palmHand = Quaternion.Inverse(handBindRS) * (fingers * 0.5f);
     }
 
+    static Transform FindChild(Transform root, string childName)
+    {
+        foreach (Transform c in root)
+        {
+            if (c.name == childName) return c;
+            var r = FindChild(c, childName);
+            if (r) return r;
+        }
+        return null;
+    }
+
     // ---------------------------------------------------------------- API
 
     /// <summary>Мгновенно развернуть торс за взглядом (телепорт, переключение модели).</summary>
     public void SnapBody() => yawInit = false;
+
+    /// <summary>Кость основания пальца руки модели (0 большой … 4 мизинец) или null.</summary>
+    public Transform FingerBone(bool modelLeft, int finger)
+    {
+        Init();
+        var l = modelLeft ? left : right;
+        return l.fingers != null && finger >= 0 && finger < l.fingers.Length ? l.fingers[finger] : null;
+    }
+
+    /// <summary>Тянуть руку модели к точке мира (за неё схватились) или отпустить (active = false).</summary>
+    public void SetTug(bool modelLeft, bool active, Vector3 point)
+    {
+        var l = modelLeft ? left : right;
+        l.tug = active;
+        l.tugPoint = point;
+    }
 
     /// <summary>Сменить цели руки модели (какая сфера-рука и какой контроллер её ведут).</summary>
     public void SetLimbTargets(bool modelLeft, Transform target, Transform rotationSource)
@@ -209,8 +246,18 @@ public class GoreGorillaRig : MonoBehaviour
     /// <summary>Поставить корень под камеру и решить шею, голову и руки.</summary>
     public void UpdateRig()
     {
-        if (!head || !isActiveAndEnabled) return;
+        if (!isActiveAndEnabled) return;
         Init();
+        if (!head)
+        {
+            // манекен: корень стоит, где поставлен; решаются только руки (висят на целях или тянутся к руке игрока)
+            float ms = Mathf.Max(1e-4f, modelScale);
+            transform.localScale = new Vector3(mirrored ? -ms : ms, ms, ms);
+            Solve(left, ms);
+            Solve(right, ms);
+            Solved?.Invoke();
+            return;
+        }
 
         // 1) корень: поворот по Y за взглядом, масштаб (с зеркалом), глаза — под камерой
         float yaw = BodyYaw(HeadYaw());
@@ -271,13 +318,24 @@ public class GoreGorillaRig : MonoBehaviour
         l.upper.localRotation = l.upperBindLocal;
         l.lower.localRotation = l.lowerBindLocal;
         l.hand.localRotation = l.handBindLocal;
-        if (!l.solve || l.collapsed || !l.target) return;
+        if (!l.solve || l.collapsed || (!l.target && !l.tug)) return;
 
-        // 2) поворот кисти = поворот контроллера (в осях корня)
-        Transform src = l.rotationSource ? l.rotationSource : l.target;
-        Quaternion ctrl = Quaternion.LookRotation(Dir(src.forward), Dir(src.up)) * Quaternion.Euler(l.rotationOffset);
-        Quaternion handRS = ctrl * l.handFromController;
-        Vector3 wristTarget = P(l.target.position) - handRS * l.palmHand;
+        // 2) поворот кисти = поворот контроллера (в осях корня); тянут — кисть смотрит по руке, к точке хвата
+        Quaternion handRS;
+        if (l.target || l.rotationSource)
+        {
+            Transform src = l.rotationSource ? l.rotationSource : l.target;
+            Quaternion ctrl = Quaternion.LookRotation(Dir(src.forward), Dir(src.up)) * Quaternion.Euler(l.rotationOffset);
+            handRS = ctrl * l.handFromController;
+        }
+        else handRS = RS(l.hand);
+        Vector3 goal = l.tug ? l.tugPoint : l.target.position;
+        if (l.tug && !l.rotationSource)
+        {
+            Vector3 along = P(goal) - P(l.upper);
+            if (along.sqrMagnitude > 1e-8f) handRS = Quaternion.FromToRotation(handRS * l.palmHand, along) * handRS;
+        }
+        Vector3 wristTarget = P(goal) - handRS * l.palmHand;
 
         // 3) рука «вытягивается» из плеча, если не достаёт
         float a = l.lenUpper, b = l.lenLower;

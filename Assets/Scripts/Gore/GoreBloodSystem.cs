@@ -3,47 +3,64 @@ using System.Collections.Generic;
 using UnityEngine;
 
 /// <summary>
-/// Стилизованная кровь, оптимизированная под Quest:
-///  • выброс — пул ParticleSystem с непрозрачными Mesh-частицами-каплями (без прозрачного овердроу),
-///    капли сталкиваются с полом и стенами (World collision, только слой мира);
-///  • капель из раны — короткоживущая ParticleSystem, прикреплённая к кости раны;
-///  • пятна и лужи — пул плоских квадов с alpha-clip (до maxDecals штук, старые переиспользуются);
-///    капли, упавшие рядом с уже лежащим пятном, растят его в лужу.
-/// Пул объектов создаётся в корне сцены, поэтому лужи не ездят за игроком.
+/// «Живая» стилизованная кровь, оптимизированная под Quest (всё непрозрачное — без прозрачного овердроу):
+///  • многослойный выброс: кровавая пыль (мелкие быстрые брызги без следов), тяжёлые капли с гравитацией
+///    (толчками, как бьёт сердце) и струя из раны, которая тянется за костью раны;
+///  • у каждой капли свой оттенок — от ярко-алого до густого бордового и запёкшегося; материалы влажные (блик);
+///  • капли бьются о пол, стены и о саму гориллу (коллайдеры слоя GoreSplat на костях) — на теле пятна
+///    прилипают к кости и ездят вместе с ней;
+///  • пятна — пул квадов с Alpha Clipping (до maxDecals на сцене): 9 рваных форм атласа 3×3, вытянутые брызги
+///    ложатся по направлению полёта капли; капли, упавшие рядом с пятном, растят его в лужу, большая лужа темнеет;
+///  • капель из раны — короткоживущая система на кости раны.
+/// Пулы живут в корне сцены и создаются заранее.
 /// </summary>
 public class GoreBloodSystem : MonoBehaviour
 {
-    /// <summary>Последняя включённая система (для GoreBloodParticles без явной ссылки).</summary>
+    /// <summary>Последняя включённая система (для GoreBloodParticles, GoreGib без явной ссылки).</summary>
     public static GoreBloodSystem Instance { get; private set; }
 
-    [Header("Капли")]
-    [Tooltip("Префаб выброса (ParticleSystem с GoreBloodParticles)")]
+    [Header("Частицы")]
+    [Tooltip("Тяжёлые капли с коллизией (ParticleSystem + GoreBloodParticles)")]
     public ParticleSystem burstPrefab;
-    [Tooltip("Префаб капели из раны")]
+    [Tooltip("Кровавая пыль: мелкие быстрые брызги без коллизии")]
+    public ParticleSystem mistPrefab;
+    [Tooltip("Струя из раны: поток капель с коллизией")]
+    public ParticleSystem jetPrefab;
+    [Tooltip("Капель из раны")]
     public ParticleSystem dripPrefab;
     public int burstPoolSize = 6;
 
     [Header("Пятна и лужи")]
-    [Tooltip("Материал пятна: непрозрачный, Alpha Clipping, атлас 2×2")]
+    [Tooltip("Материалы пятна по оттенкам: алый, красный, бордовый, запёкшийся (непрозрачные, Alpha Clipping, атлас 3×3)")]
+    public Material[] decalMaterials;
+    [Tooltip("Устаревшее поле (один материал) — используется, если decalMaterials пуст")]
     public Material decalMaterial;
     [Range(8, 120)] public int maxDecals = 60;
-    public Vector2 decalSize = new Vector2(0.07f, 0.16f);
+    [Range(0, 80)] public int maxBodyDecals = 40;
+    public Vector2 decalSize = new Vector2(0.12f, 0.32f);
     [Tooltip("Капля ближе этого к пятну растит его, а не ставит новое (м)")]
-    public float puddleMergeRadius = 0.09f;
+    public float puddleMergeRadius = 0.07f;
     [Tooltip("На сколько растёт лужа от каждой капли (м)")]
-    public float puddleGrowth = 0.025f;
-    public float puddleMaxSize = 0.55f;
+    public float puddleGrowth = 0.04f;
+    public float puddleMaxSize = 0.7f;
     [Tooltip("Не больше стольких новых пятен за кадр")]
-    public int maxDecalsPerFrame = 10;
+    public int maxDecalsPerFrame = 16;
+    [Tooltip("Слои мира, на которых остаются пятна")]
+    public LayerMask worldLayers = 1;
+    [Tooltip("Имя слоя коллайдеров тела гориллы для брызг на модели")]
+    public string splatLayerName = "GoreSplat";
 
-    class Decal { public Transform t; public float size; public Vector3 normal; public bool active; }
+    class Decal { public Transform t; public MeshRenderer r; public float size; public Vector3 normal; public bool active; public int tone; }
 
+    const int Grid = 3;
     Transform container;
     readonly List<ParticleSystem> bursts = new List<ParticleSystem>();
+    readonly List<ParticleSystem> mists = new List<ParticleSystem>();
+    readonly List<ParticleSystem> jets = new List<ParticleSystem>();
     readonly List<ParticleSystem> drips = new List<ParticleSystem>();
-    Decal[] decals;
+    Decal[] decals, bodyDecals;
     Mesh[] decalMeshes;
-    int nextDecal, decalsThisFrame, frame = -1;
+    int nextDecal, nextBody, decalsThisFrame, frame = -1, splatLayer = -1;
 
     void OnEnable() => Instance = this;
     void OnDisable() { if (Instance == this) Instance = null; }
@@ -52,24 +69,54 @@ public class GoreBloodSystem : MonoBehaviour
     {
         Instance = this;
         container = new GameObject("GoreBlood (pool)").transform; // корень сцены
-        decalMeshes = new Mesh[4];
-        for (int i = 0; i < 4; i++) decalMeshes[i] = MakeQuad(i);
+        decalMeshes = new Mesh[Grid * Grid];
+        for (int i = 0; i < decalMeshes.Length; i++) decalMeshes[i] = MakeQuad(i);
         decals = new Decal[Mathf.Max(1, maxDecals)];
+        bodyDecals = new Decal[Mathf.Max(0, maxBodyDecals)];
+        splatLayer = LayerMask.NameToLayer(splatLayerName);
+        if ((decalMaterials == null || decalMaterials.Length == 0) && decalMaterial) decalMaterials = new[] { decalMaterial };
+    }
+
+    void Start()
+    {
+        // пулы создаём заранее: первый отрыв не должен тормозить кадр созданием объектов
+        Fill(bursts, burstPrefab, burstPoolSize, "BloodBurst_");
+        Fill(mists, mistPrefab, 3, "BloodMist_");
+        Fill(jets, jetPrefab, 3, "BloodJet_");
+        Fill(drips, dripPrefab, 4, "BloodDrip_");
+        for (int i = 0; i < decals.Length; i++) decals[i] = MakeDecalSlot("BloodDecal_" + i);
+        for (int i = 0; i < bodyDecals.Length; i++) bodyDecals[i] = MakeDecalSlot("BodyBlood_" + i);
     }
 
     void OnDestroy()
     {
         if (container) Destroy(container.gameObject);
+        foreach (var d in bodyDecals ?? new Decal[0]) if (d != null && d.t) Destroy(d.t.gameObject);
         if (decalMeshes != null) foreach (var m in decalMeshes) if (m) Destroy(m);
     }
 
-    /// Квадрат в плоскости XZ (нормаль +Y) с UV на одну из четырёх клеток атласа 2×2.
+    void Fill(List<ParticleSystem> list, ParticleSystem prefab, int count, string prefix)
+    {
+        if (!prefab) return;
+        while (list.Count < count) list.Add(Make(prefab, prefix + list.Count));
+    }
+
+    ParticleSystem Make(ParticleSystem prefab, string name)
+    {
+        var ps = Instantiate(prefab, container);
+        ps.name = name;
+        var fwd = ps.GetComponent<GoreBloodParticles>();
+        if (fwd) fwd.system = this;
+        return ps;
+    }
+
+    /// Квадрат в плоскости XZ (нормаль +Y), UV — клетка атласа 3×3. Клетки 0–3 круглые, 4–8 вытянуты по +Z.
     static Mesh MakeQuad(int cell)
     {
-        float u0 = (cell % 2) * 0.5f, v0 = (cell / 2) * 0.5f;
+        float s = 1f / Grid, u0 = (cell % Grid) * s, v0 = (cell / Grid) * s;
         var m = new Mesh { name = "GoreDecalQuad_" + cell };
         m.vertices = new[] { new Vector3(-0.5f, 0, -0.5f), new Vector3(0.5f, 0, -0.5f), new Vector3(0.5f, 0, 0.5f), new Vector3(-0.5f, 0, 0.5f) };
-        m.uv = new[] { new Vector2(u0, v0), new Vector2(u0 + 0.5f, v0), new Vector2(u0 + 0.5f, v0 + 0.5f), new Vector2(u0, v0 + 0.5f) };
+        m.uv = new[] { new Vector2(u0, v0), new Vector2(u0 + s, v0), new Vector2(u0 + s, v0 + s), new Vector2(u0, v0 + s) };
         m.normals = new[] { Vector3.up, Vector3.up, Vector3.up, Vector3.up };
         m.tangents = new[] { new Vector4(1, 0, 0, 1), new Vector4(1, 0, 0, 1), new Vector4(1, 0, 0, 1), new Vector4(1, 0, 0, 1) };
         m.triangles = new[] { 0, 2, 1, 0, 3, 2 };
@@ -77,84 +124,136 @@ public class GoreBloodSystem : MonoBehaviour
         return m;
     }
 
+    Decal MakeDecalSlot(string name)
+    {
+        var go = new GameObject(name);
+        go.transform.SetParent(container, false);
+        go.AddComponent<MeshFilter>().sharedMesh = decalMeshes[0];
+        var mr = go.AddComponent<MeshRenderer>();
+        mr.sharedMaterial = Tone(1);
+        mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        mr.receiveShadows = true;
+        go.SetActive(false);
+        return new Decal { t = go.transform, r = mr };
+    }
+
+    Material Tone(int i)
+    {
+        if (decalMaterials == null || decalMaterials.Length == 0) return decalMaterial;
+        return decalMaterials[Mathf.Clamp(i, 0, decalMaterials.Length - 1)];
+    }
+
+    /// Случайный оттенок: чаще красный и бордовый, реже алый и запёкшийся.
+    int RandomTone()
+    {
+        int n = decalMaterials != null ? decalMaterials.Length : 1;
+        if (n <= 1) return 0;
+        float r = Random.value;
+        int t = r < 0.22f ? 0 : r < 0.6f ? 1 : r < 0.86f ? 2 : 3;
+        return Mathf.Min(t, n - 1);
+    }
+
     // ------------------------------------------------------------------ выброс
 
     /// <summary>
-    /// Мощный выброс капель из точки в направлении dir: несколько толчков подряд («как сердце бьётся»).
-    /// follow — кость раны: каждый следующий толчок вылетает из её текущей позиции.
+    /// Многослойный выброс из раны в направлении direction: кровавая пыль + тяжёлые капли толчками + струя.
+    /// strength — множитель количества (1 — оторванная рука, 0.3 — палец, 2 — разрыв тела).
+    /// follow — кость раны: толчки и струя идут из её текущей позиции.
     /// </summary>
-    public void Burst(Vector3 position, Vector3 direction, int count = 60, float speedMin = 1.6f, float speedMax = 4.8f,
-        float coneAngle = 28f, int pulses = 3, float pulseInterval = 0.11f, Transform follow = null)
+    public void Burst(Vector3 position, Vector3 direction, float strength = 1f, Transform follow = null)
     {
-        if (!burstPrefab) return;
-        StartCoroutine(BurstRoutine(position, direction, count, speedMin, speedMax, coneAngle, Mathf.Max(1, pulses), pulseInterval, follow));
+        if (direction.sqrMagnitude < 1e-6f) direction = Vector3.up;
+        direction.Normalize();
+        strength = Mathf.Max(0.05f, strength);
+        // 1) пыль — сразу, широким конусом
+        var mist = Get(mists, mistPrefab, "BloodMist_");
+        if (mist)
+        {
+            mist.transform.SetPositionAndRotation(follow ? follow.position : position, Quaternion.LookRotation(direction));
+            mist.Emit(Mathf.RoundToInt(70 * strength));
+        }
+        // 2) тяжёлые капли — три толчка
+        if (burstPrefab) StartCoroutine(HeavyRoutine(position, direction, Mathf.RoundToInt(90 * strength), follow));
+        // 3) струя из раны — тянется за костью
+        if (jetPrefab) StartCoroutine(JetRoutine(position, direction, strength, follow));
     }
 
-    IEnumerator BurstRoutine(Vector3 pos, Vector3 dir, int count, float vMin, float vMax, float cone, int pulses, float interval, Transform follow)
+    IEnumerator HeavyRoutine(Vector3 pos, Vector3 dir, int count, Transform follow)
     {
-        var ps = GetBurst();
+        var ps = Get(bursts, burstPrefab, "BloodBurst_");
+        if (!ps) yield break;
+        const int pulses = 3;
         int left = count;
         for (int p = 0; p < pulses; p++)
         {
-            Vector3 at = follow ? follow.position : pos;
-            if (dir.sqrMagnitude < 1e-6f) dir = Vector3.up;
-            ps.transform.SetPositionAndRotation(at, Quaternion.LookRotation(dir));
-            var shape = ps.shape;
-            shape.angle = cone;
+            ps.transform.SetPositionAndRotation(follow ? follow.position : pos, Quaternion.LookRotation(dir));
             var main = ps.main;
-            float fade = 1f - 0.22f * p;                      // каждый следующий толчок слабее
-            main.startSpeed = new ParticleSystem.MinMaxCurve(vMin * fade, vMax * fade);
-            int n = p == pulses - 1 ? left : Mathf.RoundToInt(count * (p == 0 ? 0.5f : 0.5f / (pulses - 1)));
-            n = Mathf.Clamp(n, 0, left);
+            float fade = 1f - 0.22f * p;
+            main.startSpeed = new ParticleSystem.MinMaxCurve(1.8f * fade, 5.2f * fade);
+            int n = p == pulses - 1 ? left : Mathf.Min(left, Mathf.RoundToInt(count * (p == 0 ? 0.5f : 0.25f)));
             left -= n;
             if (n > 0) ps.Emit(n);
-            if (p < pulses - 1) yield return new WaitForSeconds(interval);
+            if (p < pulses - 1) yield return new WaitForSeconds(0.11f);
         }
     }
 
-    ParticleSystem GetBurst()
+    IEnumerator JetRoutine(Vector3 pos, Vector3 dir, float strength, Transform follow)
     {
-        // свободная (без живых частиц) или самая старая
-        foreach (var b in bursts) if (b && b.particleCount == 0) return b;
-        if (bursts.Count < burstPoolSize)
+        var ps = Get(jets, jetPrefab, "BloodJet_");
+        if (!ps) yield break;
+        float duration = Mathf.Lerp(0.45f, 0.9f, Mathf.Clamp01(strength / 2f));
+        float rate = 150f * Mathf.Sqrt(strength);
+        float t = 0f, acc = 0f;
+        while (t < duration)
         {
-            var b = Instantiate(burstPrefab, container);
-            b.name = "BloodBurst_" + bursts.Count;
-            Bind(b);
-            bursts.Add(b);
+            ps.transform.SetPositionAndRotation(follow ? follow.position : pos, Quaternion.LookRotation(dir));
+            // напор падает: струя «ослабевает» к концу
+            acc += rate * (1f - t / duration) * Time.deltaTime;
+            int n = Mathf.FloorToInt(acc);
+            if (n > 0) { ps.Emit(n); acc -= n; }
+            t += Time.deltaTime;
+            yield return null;
+        }
+    }
+
+    /// <summary>Несколько тяжёлых капель от удара куска о поверхность.</summary>
+    public void Spray(Vector3 position, Vector3 normal, int count)
+    {
+        var ps = Get(bursts, burstPrefab, "BloodBurst_");
+        if (!ps || count <= 0) return;
+        if (normal.sqrMagnitude < 1e-6f) normal = Vector3.up;
+        ps.transform.SetPositionAndRotation(position + normal * 0.02f, Quaternion.LookRotation(normal));
+        var main = ps.main;
+        main.startSpeed = new ParticleSystem.MinMaxCurve(0.8f, 2.2f);
+        ps.Emit(count);
+    }
+
+    ParticleSystem Get(List<ParticleSystem> list, ParticleSystem prefab, string prefix)
+    {
+        if (!prefab) return null;
+        foreach (var b in list) if (b && b.particleCount == 0) return b;
+        if (list.Count < burstPoolSize * 2)
+        {
+            var b = Make(prefab, prefix + list.Count);
+            list.Add(b);
             return b;
         }
-        var oldest = bursts[0];
-        bursts.RemoveAt(0);
-        bursts.Add(oldest);
+        // все заняты — берём самый старый (его живые частицы продолжат лететь)
+        var oldest = list[0];
+        list.RemoveAt(0);
+        list.Add(oldest);
         return oldest;
-    }
-
-    void Bind(ParticleSystem ps)
-    {
-        var fwd = ps.GetComponent<GoreBloodParticles>();
-        if (!fwd) fwd = ps.gameObject.AddComponent<GoreBloodParticles>();
-        fwd.system = this;
     }
 
     // ------------------------------------------------------------------ капель
 
-    /// <summary>
-    /// Начать капель из раны: редкие капли вниз в течение duration секунд (частота плавно падает).
-    /// Возвращает систему частиц — её можно остановить через StopDrip.
-    /// </summary>
+    /// <summary>Капель из раны: редкие капли вниз duration секунд (частота плавно падает). Остановить — StopDrip.</summary>
     public ParticleSystem StartDrip(Transform parent, Vector3 localPosition, float duration, float ratePerSecond = 5f)
     {
         if (!dripPrefab || !parent) return null;
         ParticleSystem ps = null;
         foreach (var d in drips) if (d && !d.isPlaying && d.particleCount == 0) { ps = d; break; }
-        if (!ps)
-        {
-            ps = Instantiate(dripPrefab, container);
-            ps.name = "BloodDrip_" + drips.Count;
-            Bind(ps);
-            drips.Add(ps);
-        }
+        if (!ps) { ps = Make(dripPrefab, "BloodDrip_" + drips.Count); drips.Add(ps); }
         ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
         ps.transform.SetParent(parent, false);
         ps.transform.localPosition = localPosition;
@@ -162,7 +261,6 @@ public class GoreBloodSystem : MonoBehaviour
         var main = ps.main;
         main.duration = Mathf.Max(0.5f, duration);
         var em = ps.emission;
-        // частота: ratePerSecond в начале → четверть к концу
         em.rateOverTime = new ParticleSystem.MinMaxCurve(ratePerSecond,
             new AnimationCurve(new Keyframe(0f, 1f), new Keyframe(0.35f, 0.6f), new Keyframe(1f, 0.25f)));
         ps.Play(true);
@@ -173,7 +271,7 @@ public class GoreBloodSystem : MonoBehaviour
     IEnumerator ReturnDripWhenDone(ParticleSystem ps, float after)
     {
         yield return new WaitForSeconds(after);
-        if (ps && ps.transform.parent != container) ps.transform.SetParent(container, true); // частицы в мире — долетят
+        if (ps && ps.transform.parent != container) ps.transform.SetParent(container, true);
     }
 
     /// <summary>Остановить капель (игрок восстановлен).</summary>
@@ -184,26 +282,30 @@ public class GoreBloodSystem : MonoBehaviour
         ps.transform.SetParent(container, true);
     }
 
-    // ------------------------------------------------------------------ пятна и лужи
+    // ------------------------------------------------------------------ пятна
 
-    /// <summary>Капля упала на поверхность (из GoreBloodParticles).</summary>
-    public void OnDropHit(Vector3 point, Vector3 normal, float dropSize)
+    /// <summary>Капля упала (из GoreBloodParticles): пятно на мире или на теле гориллы.</summary>
+    public void OnDropHit(Vector3 point, Vector3 normal, float dropSize, Vector3 velocity, Component hit)
     {
         if (frame != Time.frameCount) { frame = Time.frameCount; decalsThisFrame = 0; }
         if (decalsThisFrame >= maxDecalsPerFrame) return;
         decalsThisFrame++;
+        if (hit && splatLayer >= 0 && hit.gameObject.layer == splatLayer)
+        {
+            SpawnBodyDecal(hit.transform, point, normal, Mathf.Clamp(dropSize * Random.Range(1.4f, 2.6f), 0.025f, 0.09f), velocity);
+            return;
+        }
         float size = Mathf.Clamp(dropSize * Random.Range(3.2f, 5.2f), decalSize.x, decalSize.y);
-        SpawnDecal(point, normal, size);
+        SpawnDecal(point, normal, size, velocity);
     }
 
-    /// <summary>Положить пятно (или дорастить лужу, если рядом уже есть пятно).</summary>
-    public void SpawnDecal(Vector3 point, Vector3 normal, float size)
+    /// <summary>Пятно на мире (или рост лужи, если рядом уже есть пятно). dir — куда летела капля (для вытянутых брызг).</summary>
+    public void SpawnDecal(Vector3 point, Vector3 normal, float size, Vector3 dir = default)
     {
-        if (decals == null || !decalMaterial) return;
+        if (decals == null) return;
         if (normal.sqrMagnitude < 1e-6f) normal = Vector3.up;
         normal.Normalize();
 
-        // рядом уже есть пятно на той же поверхности — растим лужу
         float merge2 = puddleMergeRadius * puddleMergeRadius;
         Decal best = null; float bestD = float.MaxValue;
         foreach (var d in decals)
@@ -220,52 +322,78 @@ public class GoreBloodSystem : MonoBehaviour
             {
                 best.size = Mathf.Min(puddleMaxSize, best.size + puddleGrowth);
                 best.t.localScale = Vector3.one * best.size;
+                // большая лужа густеет и темнеет
+                if (best.size > 0.3f && best.tone < 2) { best.tone = 2; best.r.sharedMaterial = Tone(2); }
             }
             return;
         }
 
-        var slot = decals[nextDecal];
-        if (slot == null)
-        {
-            var go = new GameObject("BloodDecal_" + nextDecal);
-            go.transform.SetParent(container, false);
-            go.AddComponent<MeshFilter>();
-            var mr = go.AddComponent<MeshRenderer>();
-            mr.sharedMaterial = decalMaterial;
-            mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-            mr.receiveShadows = true;
-            slot = new Decal { t = go.transform };
-            decals[nextDecal] = slot;
-        }
-        slot.t.GetComponent<MeshFilter>().sharedMesh = decalMeshes[Random.Range(0, decalMeshes.Length)];
-        // чуть над поверхностью; каждое новое пятно на волосок выше — без мерцания при наложении
+        var slot = decals[nextDecal] ?? (decals[nextDecal] = MakeDecalSlot("BloodDecal_" + nextDecal));
         float lift = 0.003f + (nextDecal % 16) * 0.00025f;
-        slot.t.SetPositionAndRotation(point + normal * lift,
-            Quaternion.FromToRotation(Vector3.up, normal) * Quaternion.AngleAxis(Random.Range(0f, 360f), Vector3.up));
-        slot.size = size;
-        slot.normal = normal;
-        slot.t.localScale = Vector3.one * size;
-        slot.t.gameObject.SetActive(true);
-        slot.active = true;
+        Place(slot, container, point + normal * lift, normal, size, dir);
         nextDecal = (nextDecal + 1) % decals.Length;
     }
 
-    /// <summary>Убрать все пятна.</summary>
-    public void ClearDecals()
+    void SpawnBodyDecal(Transform bone, Vector3 point, Vector3 normal, float size, Vector3 dir)
     {
-        if (decals == null) return;
-        foreach (var d in decals)
-            if (d != null && d.t) { d.active = false; d.t.gameObject.SetActive(false); }
+        if (bodyDecals == null || bodyDecals.Length == 0) return;
+        var slot = bodyDecals[nextBody] ?? (bodyDecals[nextBody] = MakeDecalSlot("BodyBlood_" + nextBody));
+        Place(slot, bone, point + normal * 0.004f, normal, size, dir);
+        nextBody = (nextBody + 1) % bodyDecals.Length;
     }
 
-    /// <summary>Сколько пятен сейчас лежит (для автотеста).</summary>
+    void Place(Decal slot, Transform parent, Vector3 pos, Vector3 normal, float size, Vector3 dir)
+    {
+        Vector3 along = Vector3.ProjectOnPlane(dir, normal);
+        bool directional = along.sqrMagnitude > 0.4f;   // капля летела вскользь — вытянутые брызги
+        int cell = directional ? Random.Range(4, Grid * Grid) : Random.Range(0, 4);
+        // квад лежит в XZ (нормаль +Y), вытянутые формы атласа — вдоль +Z: +Z → по полёту капли, +Y → нормаль
+        Quaternion rot = directional
+            ? Quaternion.LookRotation(along.normalized, normal)
+            : Quaternion.FromToRotation(Vector3.up, normal) * Quaternion.AngleAxis(Random.Range(0f, 360f), Vector3.up);
+        slot.t.GetComponent<MeshFilter>().sharedMesh = decalMeshes[cell];
+        slot.tone = RandomTone();
+        slot.r.sharedMaterial = Tone(slot.tone);
+        slot.t.SetParent(parent, true);
+        slot.t.SetPositionAndRotation(pos, rot);
+        Vector3 ls = parent ? parent.lossyScale : Vector3.one;
+        float sx = Mathf.Abs(ls.x) > 1e-4f ? Mathf.Abs(ls.x) : 1f;
+        slot.t.localScale = Vector3.one * (size / sx) * (directional ? 1.15f : 1f);
+        slot.size = size;
+        slot.normal = normal;
+        slot.t.gameObject.SetActive(true);
+        slot.active = true;
+    }
+
+    /// <summary>Убрать все пятна с мира.</summary>
+    public void ClearDecals()
+    {
+        if (decals != null) foreach (var d in decals) if (d != null && d.t) { d.active = false; d.t.gameObject.SetActive(false); }
+    }
+
+    /// <summary>Снять пятна крови с тела (всё, что прилипло к костям внутри root) — при восстановлении.</summary>
+    public void ClearBodyDecals(Transform root)
+    {
+        if (bodyDecals == null) return;
+        foreach (var d in bodyDecals)
+        {
+            if (d == null || !d.t || !d.active) continue;
+            if (root && !d.t.IsChildOf(root)) continue;
+            d.active = false;
+            d.t.SetParent(container, false);
+            d.t.gameObject.SetActive(false);
+        }
+    }
+
+    /// <summary>Сколько пятен сейчас лежит на мире (для автотеста).</summary>
     public int ActiveDecalCount
     {
-        get
-        {
-            int n = 0;
-            if (decals != null) foreach (var d in decals) if (d != null && d.active) n++;
-            return n;
-        }
+        get { int n = 0; if (decals != null) foreach (var d in decals) if (d != null && d.active) n++; return n; }
+    }
+
+    /// <summary>Сколько пятен прилипло к телам (для автотеста).</summary>
+    public int ActiveBodyDecalCount
+    {
+        get { int n = 0; if (bodyDecals != null) foreach (var d in bodyDecals) if (d != null && d.active && d.t && d.t.gameObject.activeInHierarchy) n++; return n; }
     }
 }

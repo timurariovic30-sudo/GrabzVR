@@ -522,13 +522,13 @@ public static class GoreSceneBuilder
         main.loop = false;
         main.duration = drip ? 7f : 1f;
         main.startLifetime = drip ? new ParticleSystem.MinMaxCurve(1.6f, 2.4f) : new ParticleSystem.MinMaxCurve(2.2f, 3.2f);
-        main.startSpeed = drip ? new ParticleSystem.MinMaxCurve(0f, 0.15f) : new ParticleSystem.MinMaxCurve(1.6f, 4.8f);
-        main.startSize = drip ? new ParticleSystem.MinMaxCurve(0.012f, 0.022f) : new ParticleSystem.MinMaxCurve(0.016f, 0.045f);
+        main.startSpeed = drip ? new ParticleSystem.MinMaxCurve(0f, 0.15f) : new ParticleSystem.MinMaxCurve(1.8f, 5.2f);
+        main.startSize = drip ? new ParticleSystem.MinMaxCurve(0.016f, 0.03f) : new ParticleSystem.MinMaxCurve(0.025f, 0.07f);
         main.startColor = new ParticleSystem.MinMaxGradient(new Color(0.55f, 0.03f, 0.04f), new Color(0.28f, 0.01f, 0.015f));
         main.gravityModifier = 1f;
         main.simulationSpace = ParticleSystemSimulationSpace.World;
         main.scalingMode = ParticleSystemScalingMode.Local;
-        main.maxParticles = drip ? 40 : 220;
+        main.maxParticles = drip ? 40 : 260;
 
         var em = ps.emission;
         em.enabled = true;
@@ -662,6 +662,8 @@ public static class GoreSceneBuilder
             dis.lowerTorsoPrefab = c.torsoPrefab;
             dis.tendonMaterial = c.mTendon;
             dis.blood = blood;
+            dis.armBurstCount = 110;
+            dis.bodyBurstCount = 200;
             dis.partsLayerName = PartsLayerName;
             dis.tearSounds = Enumerable.Range(0, 5)
                 .Select(i => AssetDatabase.LoadAssetAtPath<AudioClip>($"{SoundDir}/impact_punch_medium_00{i}.ogg"))

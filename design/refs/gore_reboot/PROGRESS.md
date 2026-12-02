@@ -22,10 +22,14 @@
   Ждут .meta от Unity (импорт glTFast) — коммитятся вместе со сборкой.
 - [x] 2. Скрипты `Assets/Scripts/Gore/` (GorillaDismemberment, GoreGorillaRig, ProceduralLimbRagdoll, StretchingTendons,
   GoreBloodSystem, GoreBloodParticles, GoreGrabber, GoreGrabbable, GoreTestTrigger, GoreDebugKeys) + флаги рук в `Player.cs`. Написаны, не скомпилированы.
-- [ ] 3. Editor-билдер `Tools/Gore/Build Gore Test (assets + player + scene)` (`Assets/Editor/Gore/*`) написан;
-  одноразовый раннер `GoreBuildRunOnce.cs` запустит его, когда Unity получит фокус (отчёт — `Logs/GoreBuild.txt`).
-- [ ] 4. Автотест в Play Mode + скриншоты `production/qa/evidence/gore/`.
-- [ ] 5. CLAUDE.md под новую структуру.
+- [x] 3. Editor-билдер `Tools/Gore/Build Gore Test` собрал всё без ошибок (коммит e834f29): сцена, игрок, префабы, Build Settings.
+  Запуск снаружи — файлы-запросы `Logs/GoreBuild.request` / `Logs/GorePlayCheck.request` (`GoreAutomation`).
+- [ ] 4. Автотест `Tools/Gore/Play Check` (первый прогон 22:59 — RESULT OK, 0 ошибок консоли; всё работает), НО:
+  - **баг:** после первого отрыва игрок проваливается под пол (камера ~0.05 м, капсула тела под плитой пола) — причина ищется
+    трассой высот в автотесте (корень, камера, капсула, rb.vy, касания рук каждые 0.05 с вокруг отрыва);
+  - кровь была мелкой (сделана крупнее: капли 2.5–7 см, пятна 12–32 см, выброс 110/200 капель) — проверить на снимках;
+  - нити при первом отрыве пропадали за один долгий кадр — dt нитей ограничен, пулы крови создаются заранее.
+- [x] 5. CLAUDE.md под новую структуру (старые правила — `_OldBackup/CLAUDE_old_game.md`).
 
 ## Заметки
 - K/L/M/R совпадают с клавишами XR Device Simulator (L = стик «свободной» руки вправо → поворот). В режиме симулятора поворот стиком выключается.
