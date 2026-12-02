@@ -6,8 +6,11 @@ using UnityEngine.XR;
 /// <summary>
 /// Выбирает, каким игроком играть:
 ///  • шлем подключён и активен (XRSettings.isDeviceActive) → VRGorillaPlayer;
-///  • шлема нет → DesktopTestPlayer (клавиатура + мышь);
-///  • F1 без шлема → переключение Desktop ↔ «VR-руки с клавиатуры» (VRGorillaPlayer + XR Device Simulator).
+///  • шлема нет → DesktopTestPlayer (клавиатура + мышь), а если десктопного игрока в сцене нет —
+///    сразу «VR-руки с клавиатуры» (VRGorillaPlayer + XR Device Simulator);
+///  • F1 без шлема → переключение Desktop ↔ «VR-руки с клавиатуры».
+/// В режиме симулятора поворот стиком (GorillaStickTurn) выключается: клавиши IJKL симулятора двигают стик
+/// «свободной» руки, а K и L заняты отладкой расчленёнки (GoreDebugKeys).
 /// </summary>
 public class PlayerModeSwitcher : MonoBehaviour
 {
@@ -34,11 +37,11 @@ public class PlayerModeSwitcher : MonoBehaviour
     {
         if (startMode != Mode.Auto) { Apply(startMode); yield break; }
 
-        Apply(XRSettings.isDeviceActive ? Mode.VR : Mode.Desktop);
+        Apply(XRSettings.isDeviceActive ? Mode.VR : NoHeadsetMode);
 
         // OpenXR иногда поднимает шлем на кадр-другой позже — перепроверяем в течение 2 секунд.
         float until = Time.unscaledTime + 2f;
-        while (Current == Mode.Desktop && Time.unscaledTime < until)
+        while (Current != Mode.VR && Time.unscaledTime < until)
         {
             if (XRSettings.isDeviceActive) { Apply(Mode.VR); yield break; }
             yield return null;
@@ -51,10 +54,13 @@ public class PlayerModeSwitcher : MonoBehaviour
         // иначе в шлеме оставалась бы десктопная камера с экранным текстом
         if (startMode == Mode.Auto && Current != Mode.VR && XRSettings.isDeviceActive) { Apply(Mode.VR); return; }
         var kb = Keyboard.current;
-        if (kb == null || Current == Mode.VR) return;
+        if (kb == null || Current == Mode.VR || desktopPlayer == null) return;
         if (kb[toggleKey].wasPressedThisFrame)
             Apply(Current == Mode.Desktop ? Mode.VRSimulator : Mode.Desktop);
     }
+
+    /// Режим без шлема: десктопный игрок, если он есть в сцене, иначе VR-риг с XR Device Simulator.
+    Mode NoHeadsetMode => desktopPlayer != null ? Mode.Desktop : Mode.VRSimulator;
 
     public void Apply(Mode mode)
     {
@@ -75,6 +81,9 @@ public class PlayerModeSwitcher : MonoBehaviour
         if (desktopPlayer) desktopPlayer.SetActive(!vr);
         if (vrPlayer) vrPlayer.SetActive(vr);
         if (deviceSimulator) deviceSimulator.SetActive(mode == Mode.VRSimulator);
+        // в симуляторе клавиши стика (IJKL) конфликтуют с отладочными K/L — поворот стиком только в шлеме
+        var stickTurn = vrPlayer ? vrPlayer.GetComponent<GorillaStickTurn>() : null;
+        if (stickTurn) stickTurn.enabled = mode != Mode.VRSimulator;
 
         if (vr) { Cursor.lockState = CursorLockMode.None; Cursor.visible = true; }
         Debug.Log($"[PlayerModeSwitcher] Mode: {mode} (XR device active: {XRSettings.isDeviceActive})");
@@ -123,7 +132,7 @@ public class PlayerModeSwitcher : MonoBehaviour
         if (Current == Mode.VR || XRSettings.isDeviceActive) return; // в шлеме — только World Space
         string text = Current == Mode.Desktop
             ? "Режим: DESKTOP   •   F1 — VR-руки с клавиатуры (симулятор)"
-            : "Режим: VR-СИМУЛЯТОР   •   F1 — обратно в Desktop";
+            : desktopPlayer != null ? "Режим: VR-СИМУЛЯТОР   •   F1 — обратно в Desktop" : "Режим: VR-СИМУЛЯТОР (шлем не найден)";
         GUI.Label(new Rect(10, 10, 600, 24), text);
     }
 }
